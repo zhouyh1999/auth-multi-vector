@@ -30,7 +30,13 @@ fn policy_name(policy: u8) -> &'static str {
         1 => "vida_per_token",
         2 => "vida_batched",
         5 => "block_fast",
-        _ => unreachable!(),
+        n => {
+            scheme::UNIFIED_METHODS
+                .iter()
+                .find(|v| v.0 == n)
+                .expect("known layout")
+                .1
+        }
     }
 }
 
@@ -47,6 +53,11 @@ fn atomic_json(path: &Path, value: &Value) -> Result<()> {
 fn main() -> Result<()> {
     let args = env::args().collect::<Vec<_>>();
 
+    if args.len() == 4 && args[1] == "check-unified" {
+        let report = scheme::check_unified_fixture(Path::new(&args[2]), Path::new(&args[3]))?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     if args.len() == 4 && args[1] == "check-fixture" {
         let report = scheme::check_full_fixture(Path::new(&args[2]), Path::new(&args[3]))?;
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -63,13 +74,22 @@ fn main() -> Result<()> {
     let plan: Plan = serde_json::from_slice(&fs::read(&plan_path)?)?;
     let unique = plan.ids.iter().copied().collect::<BTreeSet<_>>();
     ensure!(unique.len() == plan.ids.len() && !unique.is_empty());
-    ensure!(plan.policies == [0, 1, 2, 5] && (plan.stages == [0, 1, 2, 3] || plan.stages == [3]));
+    let new_layout = plan.label.starts_with("unified-");
+    ensure!(
+        plan.policies
+            == if new_layout {
+                [10, 11, 15, 16]
+            } else {
+                [0, 1, 2, 5]
+            }
+            && (plan.stages == [0, 1, 2, 3] || plan.stages == [3])
+    );
     let wireplan: Value = serde_json::from_slice(&fs::read(&plan_path)?)?;
     ensure!(
         wireplan["caches"] == json!(["first_visit"])
             && wireplan["digest_requests_per_measurement"] == 1
     );
-    match plan.label.as_str() {
+    match plan.label.strip_prefix("unified-").unwrap_or(&plan.label) {
         "full" => ensure!(
             unique == (0..2931).collect::<BTreeSet<_>>() && plan.warmups == 2 && plan.repeats == 5
         ),
@@ -104,7 +124,7 @@ fn main() -> Result<()> {
             && queries.len() == s.corpus.queries
             && trusted.signed.manifest.source().document_count as usize == s.corpus.documents
     );
-    if plan.label != "sample" {
+    if !matches!(plan.label.as_str(), "sample" | "unified-sample") {
         ensure!(
             s.corpus.documents == 2_428_854
                 && queries.len() == 2931
@@ -172,7 +192,7 @@ fn main() -> Result<()> {
     )?;
     eprintln!("full corpus service ready");
     let capture = run.join("fixtures");
-    if plan.label == "sample" {
+    if matches!(plan.label.as_str(), "sample" | "unified-sample") {
         fs::create_dir_all(&capture)?;
     }
     let client = scheme::VisitClient::open(&run.join("client-runtime"))?;
@@ -216,7 +236,8 @@ fn main() -> Result<()> {
                     reference["execution_digest"]
                         .as_str()
                         .context("native execution digest")?,
-                    (plan.label == "sample").then_some(capture.as_path()),
+                    (matches!(plan.label.as_str(), "sample" | "unified-sample"))
+                        .then_some(capture.as_path()),
                 )?;
                 if stage == 3 {
                     ensure!(

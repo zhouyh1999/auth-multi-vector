@@ -1,0 +1,390 @@
+{
+  "base_commit": "61dd91086d793d0ec128de35fda9936e7e0bbc00",
+  "validation_time": "2026-11-25T15:19:15+08:00",
+  "host": "csr35",
+  "working_directory": "/tmp/local/csyhzhou/auth-gem-unified.KSHQ60nc",
+  "rust_toolchain": "1.91.0",
+  "release_build": "cargo build --workspace --release --locked --offline -j8",
+  "release_sha256": "e52c613a91d2dbc0cb291873a94915716f9ee8334ccd2436b9ad9fd90ae08350",
+  "changed_rust_and_python_files_matched_to_checkout": 19,
+  "input_provenance": "Reused frozen LoTTE inputs and native-material as read-only inputs in the dedicated test workspace. Built and published all four document roots here. No 694-query performance run.",
+  "frozen_result_files_verified": 620,
+  "rust_workspace": {
+    "passed": 141,
+    "failed": 0,
+    "ignored": 4
+  },
+  "extended_rust_passed": 3,
+  "omitted_rust_test": "real_lotte10k_independent_membership_and_all_query_search_oracle requires the independent historical 10k snapshot",
+  "python_tests": 5,
+  "sample": {
+    "run": "unified-sample-d1wr7va5",
+    "source": "cc852f2f21c3d9113e87521f0d62a8f68f4ba322afec8bfccb1a1cb9004e13e8",
+    "documents": 4,
+    "threads": 4,
+    "cpu_affinity": "48-51",
+    "tls": "localhost TLS 1.3, fresh connection per request",
+    "modeled_search_link_mbps": 300,
+    "modeled_extra_rtt_ms": 0,
+    "audit": {
+      "binary": "e52c613a91d2dbc0cb291873a94915716f9ee8334ccd2436b9ad9fd90ae08350",
+      "plan": "7c2029baa91146611d84bc9f8a9b6f2b0f9df8ed8113151db802d60286f829b9",
+      "queries": 1,
+      "requests": 16,
+      "full": 4,
+      "warmup": 0,
+      "formal": 16,
+      "matched_receipts": 16
+    },
+    "signed_roots": {
+      "raw_unified": {
+        "coarse": "d5860b5f1a7256e5ff304bd658d93567708fa358e89745b87525e632686fb6d9",
+        "fine": "4485294ed59ba1be9c973cc1a2f05880f2e0586fdb0958a4814d77c914df276f",
+        "documents": "5ba9be6fd56b0adc1269b8ceff359326e9000d63fa2d078302daa34f8ff5f2ba",
+        "postings": null
+      },
+      "vida_per_token_unified": {
+        "coarse": "887bb1b4765d030955e1f80d27bea4a3c5e278b982d18729c3f0dfbf8eafa03a",
+        "fine": "42c6bc2b892d368b254b4a31f7b4e75b2a928b4c4c844e43b1edf6577d3b6021",
+        "documents": "c5ac2b3a40c4e6651cdd3146b13979cf7d4e57b7b823bc2231ed601adbdce687",
+        "postings": null
+      },
+      "block_base": {
+        "coarse": "1a1f6bbdb71fd76550519c4713a0b0ab69141690bb613d6f9452aa8c5a561584",
+        "fine": "bc382c0a7ce0e4e461d632ae5120e8ddff21940c01f8f780331acdf6df099796",
+        "documents": "4430246cba5a3814cd3f0089beb3cfe977fd2243a221d8eb1e73a90908ed1477",
+        "postings": null
+      },
+      "block_postings": {
+        "coarse": "1a1f6bbdb71fd76550519c4713a0b0ab69141690bb613d6f9452aa8c5a561584",
+        "fine": "bc382c0a7ce0e4e461d632ae5120e8ddff21940c01f8f780331acdf6df099796",
+        "documents": "a5f18d97f8c4b5556461ae108de1f0f2cbf40e7047bb17ad7c94cf9ccfdef1ff",
+        "postings": "e9c4891ea749c064b19e13c793058471c5dbd35558919ee01cc3f2b5b23a035e"
+      }
+    },
+    "queries": {
+      "0": {
+        "execution_digests": {
+          "coarse": "52b96de7353d725231c34ca69ec1c23f512184de18a48f1a3e22695686df3d7d",
+          "fine": "2653130d2dd989b6ff85e912c49f2193d4dd60e849c0cfc5ff5cd5eae48fdb0c",
+          "rerank": "d3b604e0400b49f6711957446c49fbe761a4bffc3394eef6e2a3c52d93369061",
+          "all": "9def56139f7f944b5e02a78b901b436a0bcffa507cdac9230a2c68b463230ec8"
+        },
+        "methods": {
+          "raw_unified": {
+            "candidates": 4,
+            "ranked": 3,
+            "selected_clusters": 5,
+            "documents_opened": 4,
+            "documents_scored": 4,
+            "reranked_tokens": 135,
+            "response_bytes": 47217,
+            "postings_bytes": 0
+          },
+          "block_base": {
+            "candidates": 4,
+            "ranked": 3,
+            "selected_clusters": 5,
+            "documents_opened": 4,
+            "documents_scored": 4,
+            "reranked_tokens": 135,
+            "response_bytes": 39393,
+            "postings_bytes": 0
+          },
+          "block_postings": {
+            "candidates": 4,
+            "ranked": 3,
+            "selected_clusters": 5,
+            "documents_opened": 4,
+            "documents_scored": 4,
+            "reranked_tokens": 135,
+            "response_bytes": 39637,
+            "postings_bytes": 308
+          },
+          "vida_per_token_unified": {
+            "candidates": 4,
+            "ranked": 3,
+            "selected_clusters": 5,
+            "documents_opened": 4,
+            "documents_scored": 4,
+            "reranked_tokens": 135,
+            "response_bytes": 86001,
+            "postings_bytes": 0
+          }
+        }
+      }
+    },
+    "raw_receipts_sha256": "06c76f53f26b15c0d99bcac1c74dbb99516f4c07fa6ab84f4c3dfd9b9e0b9472"
+  },
+  "sample_rejection_cases": [
+    {
+      "layout": "raw_unified",
+      "rejected": [
+        "request",
+        "codebook",
+        "doc_id",
+        "length",
+        "material",
+        "codes",
+        "adjacency",
+        "merkle",
+        "layout",
+        "result",
+        "entry",
+        "scores",
+        "membership"
+      ],
+      "verified": "9def56139f7f944b5e02a78b901b436a0bcffa507cdac9230a2c68b463230ec8"
+    },
+    {
+      "layout": "vida_per_token_unified",
+      "rejected": [
+        "request",
+        "codebook",
+        "doc_id",
+        "length",
+        "material",
+        "codes",
+        "adjacency",
+        "merkle",
+        "layout",
+        "result",
+        "entry",
+        "scores",
+        "membership",
+        "ipa"
+      ],
+      "verified": "9def56139f7f944b5e02a78b901b436a0bcffa507cdac9230a2c68b463230ec8"
+    },
+    {
+      "layout": "block_base",
+      "rejected": [
+        "request",
+        "codebook",
+        "doc_id",
+        "length",
+        "material",
+        "codes",
+        "adjacency",
+        "merkle",
+        "layout",
+        "result",
+        "entry",
+        "scores",
+        "membership",
+        "ipa"
+      ],
+      "verified": "9def56139f7f944b5e02a78b901b436a0bcffa507cdac9230a2c68b463230ec8"
+    },
+    {
+      "layout": "block_postings",
+      "rejected": [
+        "request",
+        "codebook",
+        "doc_id",
+        "length",
+        "material",
+        "codes",
+        "adjacency",
+        "merkle",
+        "layout",
+        "result",
+        "entry",
+        "scores",
+        "postings",
+        "omitted_list",
+        "extra_membership",
+        "ipa"
+      ],
+      "verified": "9def56139f7f944b5e02a78b901b436a0bcffa507cdac9230a2c68b463230ec8"
+    }
+  ],
+  "lotte": {
+    "run": "unified-smoke-hm7tcf2d",
+    "source": "07987e1d0ddd7a5176ec3befff58167f29aa9e114c20cfa4840f63e903baeaac",
+    "documents": 2428854,
+    "threads": 16,
+    "cpu_affinity": "32-47",
+    "tls": "localhost TLS 1.3, fresh connection per request",
+    "modeled_search_link_mbps": 300,
+    "modeled_extra_rtt_ms": 0,
+    "audit": {
+      "binary": "e52c613a91d2dbc0cb291873a94915716f9ee8334ccd2436b9ad9fd90ae08350",
+      "plan": "982b800fbb71e2d0caf4d28a517d626d66ff64c82b3361c8c58090b7417ab1f8",
+      "queries": 2,
+      "requests": 32,
+      "full": 8,
+      "warmup": 0,
+      "formal": 32,
+      "matched_receipts": 32
+    },
+    "signed_roots": {
+      "raw_unified": {
+        "coarse": "d8281767be6aca94c69cd0eb339fa8660e5082d2920c1b4ee21f3fbfe40768ab",
+        "fine": "262589bd38d2f45ab3b2d5b772dd8ea1c841e901cee74f89b7c1bf74b24f8216",
+        "documents": "1578e88915fb768da9a4e4f65849605edbead01d9a6660ffc27a96c4537cce5d",
+        "postings": null
+      },
+      "vida_per_token_unified": {
+        "coarse": "af231a8e9bd6801dec6e5ceea8e9d29014f912463df5c1cf2b18fb564d400254",
+        "fine": "2113a57bae5c65f85988b91b718e0af81592dd71db512f69b783350cc0a680ec",
+        "documents": "18728fcf31b9f5b6b692a1b692b7eb4ec464331b6942d1548b9df6d34ed5ec19",
+        "postings": null
+      },
+      "block_base": {
+        "coarse": "2d577fc12807e5f49236bff5afcc55e782e90ea594759aea93a95c719cc56e36",
+        "fine": "13ad8d543f9b0705092a0e045b6f9e121da6fba57c4bbbe609fdef75065ee3ce",
+        "documents": "0e7720b2874af7a202346118cd886f48b855f70d379d901061af066700025c94",
+        "postings": null
+      },
+      "block_postings": {
+        "coarse": "2d577fc12807e5f49236bff5afcc55e782e90ea594759aea93a95c719cc56e36",
+        "fine": "13ad8d543f9b0705092a0e045b6f9e121da6fba57c4bbbe609fdef75065ee3ce",
+        "documents": "b087d926762cb061ac5a761c95eb86cb77c5632bf0513bbe5752d00245a1bec7",
+        "postings": "6daf61c13de030084a67502f25f92dfe09b50167c9e303908eafbf4a4a37ffac"
+      }
+    },
+    "queries": {
+      "0": {
+        "execution_digests": {
+          "coarse": "4775cd1a53fcf9a392687357e02bd5ca40c8a9c7ba87af22fc5f54524d6fb6fe",
+          "fine": "4f90c53e120a4177531531e7d29f826e5acbae6d91ef32189033b553da517eb7",
+          "rerank": "99f0ecdd776ad94ed7b39f7801786521a3aa9150b8372950960701f3977d7c75",
+          "all": "4c0db7d405051050c1ce42552b0bb0a12612bc5e293ec234d7dc14060e2302fc"
+        },
+        "methods": {
+          "raw_unified": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 30,
+            "documents_opened": 16937,
+            "documents_scored": 14505,
+            "reranked_tokens": 128871,
+            "response_bytes": 54257221,
+            "postings_bytes": 0
+          },
+          "block_base": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 30,
+            "documents_opened": 16937,
+            "documents_scored": 14505,
+            "reranked_tokens": 128871,
+            "response_bytes": 33159829,
+            "postings_bytes": 0
+          },
+          "block_postings": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 30,
+            "documents_opened": 14505,
+            "documents_scored": 14505,
+            "reranked_tokens": 128871,
+            "response_bytes": 31433668,
+            "postings_bytes": 539447
+          },
+          "vida_per_token_unified": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 30,
+            "documents_opened": 16937,
+            "documents_scored": 14505,
+            "reranked_tokens": 128871,
+            "response_bytes": 38402725,
+            "postings_bytes": 0
+          }
+        }
+      },
+      "2857": {
+        "execution_digests": {
+          "coarse": "5a08daa435b9b4a7f8a31abbae122ddd8b775f439b3d8190d6addb548923bdf2",
+          "fine": "48f1a7e2eaaa4c3eddbde2152e8d180f8f04c42bec9ac3796bd779b16898fad7",
+          "rerank": "34451a6f91700eabfda5c3a36b43145e670da0040b18ce4c68e36f03b5804986",
+          "all": "5ad4033f59654baf7eff89ad41c9b5e6bb2ad98c660d8ef50c98140e3f1e4390"
+        },
+        "methods": {
+          "raw_unified": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 35,
+            "documents_opened": 22124,
+            "documents_scored": 9846,
+            "reranked_tokens": 117256,
+            "response_bytes": 51069599,
+            "postings_bytes": 0
+          },
+          "block_base": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 35,
+            "documents_opened": 22124,
+            "documents_scored": 9846,
+            "reranked_tokens": 117256,
+            "response_bytes": 31454095,
+            "postings_bytes": 0
+          },
+          "vida_per_token_unified": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 35,
+            "documents_opened": 22124,
+            "documents_scored": 9846,
+            "reranked_tokens": 117256,
+            "response_bytes": 36330143,
+            "postings_bytes": 0
+          },
+          "block_postings": {
+            "candidates": 1024,
+            "ranked": 100,
+            "selected_clusters": 35,
+            "documents_opened": 9846,
+            "documents_scored": 9846,
+            "reranked_tokens": 117256,
+            "response_bytes": 27191647,
+            "postings_bytes": 553328
+          }
+        }
+      }
+    },
+    "raw_receipts_sha256": "dfb0308d444b468bba2ce7852d596132c79c703aa0d334f26196992c04225631"
+  },
+  "independent_lotte_reference_comparison": {
+    "native_queries": 2931,
+    "runs": [
+      {
+        "plan": "unified-smoke",
+        "queries": 2,
+        "matched_records": 32
+      }
+    ]
+  },
+  "legacy": {
+    "sample": {
+      "binary": "e52c613a91d2dbc0cb291873a94915716f9ee8334ccd2436b9ad9fd90ae08350",
+      "plan": "0f6347464eced63e9d000430b350e1b5839a2ded60aff7c89391f09f9900589f",
+      "queries": 1,
+      "requests": 16,
+      "full": 4,
+      "warmup": 0,
+      "formal": 16,
+      "matched_receipts": 16
+    },
+    "fresh_sample_rejections": 55,
+    "frozen_sample_rejections": 52,
+    "historical_query_2857": {
+      "candidates": 1024,
+      "execution": "5ad4033f59654baf7eff89ad41c9b5e6bb2ad98c660d8ef50c98140e3f1e4390",
+      "results": 100
+    },
+    "archived_prefix512": {
+      "binary": "3d4ceebbd332440fb2859b7ef4bbf9868d5939a28cfd86dff6506e0f639409d3",
+      "plan": "f05329472fcf39299571afadf1c92f3e6131908e9a0c41957d7c98ef2be8f571",
+      "queries": 512,
+      "requests": 2048,
+      "full": 2048,
+      "warmup": 0,
+      "formal": 2048,
+      "matched_receipts": 2048
+    }
+  }
+}

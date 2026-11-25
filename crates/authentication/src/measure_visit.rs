@@ -124,6 +124,18 @@ impl PopulationService {
         expected_full: &str,
         capture: Option<&std::path::Path>,
     ) -> anyhow::Result<serde_json::Value> {
+        if unified(policy) {
+            return self.measure_unified(
+                client,
+                query,
+                policy,
+                scope,
+                candidates,
+                expected_stages,
+                expected_full,
+                capture,
+            );
+        }
         let begin = Instant::now();
         let (trust, origin) = client.fetch(policy, scope)?;
         let digest_ms = db_ms(begin);

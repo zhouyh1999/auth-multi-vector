@@ -6,7 +6,7 @@
 
 ## 从零运行样本
 
-在 Linux x86-64 上解包并进入本目录。验收使用 Oracle Linux 8.10（RHEL 8.10 兼容）、Rust/Cargo 1.91.0、GCC/G++ 8.5、CPython 3.10.21、Bubblewrap 和 iproute。解释器需要 venv、pip 和 TLS 1.3。系统工具链须已就绪，项目及绘图依赖全部随包。下列命令从空的 `artifacts/` 构建 release 和测试目标、离线安装 wheel，然后执行 16 次样本请求。新生成的 VO 有 55 项拒绝测试，历史冻结 VO 有 52 项。
+在 Linux x86-64 上解包并进入本目录。验收使用 Oracle Linux 8.10（RHEL 8.10 兼容）、Rust/Cargo 1.91.0、GCC/G++ 8.5、CPython 3.10.21、Bubblewrap 和 iproute。解释器需要 venv、pip 和 TLS 1.3。系统工具链须已就绪，项目及绘图依赖全部随包。下列命令从空的 `artifacts/` 构建 release 和测试目标、离线安装 wheel，然后执行 16 次样本请求。默认运行四个统一文档树布局，并从诚实的完整查询 VO 生成定向拒绝用例。历史冻结 VO 另有 52 项拒绝测试。
 
 ```sh
 export PYTHON_BIN="$(command -v python3.10)"
@@ -35,18 +35,20 @@ run() { bash scripts/isolated.sh "$py" scripts/artifact.py "$@"; }
 run validate-data --dataset lotte
 run prepare --dataset lotte
 run reference --dataset lotte
-run test-e2e --dataset lotte --plan smoke
-run benchmark --dataset lotte --plan prefix512
+run test-e2e --dataset lotte --plan unified-smoke
+run benchmark --dataset lotte --plan unified-prefix512
 run audit --dataset lotte
 run report --dataset lotte
 ```
 
 | 计划 | 查询 | 每条查询的请求 |
 |---|---|---|
-| sample | 合成 query 0 | 四种方法 × 四种范围，各一次 |
-| smoke | LoTTE 0、2857 | 四种方法 × 四种范围，各一次 |
-| prefix512 | 冻结顺序的前 512 条 | 四种方法的完整请求，共 2,048 次 |
-| full | 冻结顺序的全部 2,931 条 | 历史正式计划含四范围、预热与重复，按 `tests/fixtures/lotte/full-plan.json` 执行 |
+| unified-sample | 合成 query 0 | 四种方法 × 四种范围，各一次 |
+| unified-smoke | LoTTE 0、2857 | 四种方法 × 四种范围，各一次 |
+| unified-prefix512 | 冻结顺序的前 512 条 | 四种方法的完整请求，共 2,048 次 |
+| unified-full | 冻结顺序的全部 2,931 条 | 四范围、预热与重复沿用 `tests/fixtures/lotte/full-plan.json` 执行 |
+
+样本默认使用 `unified-sample`，LoTTE 默认使用 `unified-smoke`。去掉 `unified-` 前缀即可显式运行历史四方案。
 
 `audit`、`report` 默认选择当前数据集最近结束的运行，可用 `--run results/lotte/<运行目录>` 指定。配置中的路径相对于新根。样本默认 4 个 Rayon 线程，冻结 LoTTE 要求 16 个。显式划分资源可在隔离命令前加 `taskset -c` 和分配到的 CPU 列表。
 
@@ -61,7 +63,22 @@ bash scripts/isolated.sh "$py" tools/check_native.py results/native/lotte-refere
     results/lotte/smoke-6azegpv9 results/lotte/prefix512-hg0oo473
 ```
 
-## 方法和验证路径
+## 当前比较的四种方法
+
+| 方法 | 线路值 | 每篇文档的重排材料 | 簇归属的认证位置 |
+|---|---:|---|---|
+| `raw_unified` | 10 | 按 token 排列的定点坐标 | 文档叶的归属字段 |
+| `vida_per_token_unified` | 11 | 每个 token 一个向量承诺 | 文档叶的归属字段 |
+| `block_base` | 15 | 每个 128-token 文档块一个承诺 | 文档叶的归属字段 |
+| `block_postings` | 16 | 同样的块承诺 | 独立的粗簇倒排树，每簇一个叶子 |
+
+每种方法只有一棵参与在线文档验证的二叉 Merkle 树，每篇文档一个真实叶子。叶子按布局依次绑定文档 ID 与真实 token 数、适用的簇归属、细量化码、邻接表和重排材料的字段哈希。客户端用一份多叶证明核对本次需要的文档，按重放或打分需要打开各字段。倒排版的文档叶省去归属字段及其摘要，服务端只为入选簇发送完整倒排名单及共享路径。粗细码本各用整本有序材料的一个摘要认证，入口表单独核对其签名清单中的摘要。
+
+Raw 在客户端从坐标重算，VIDA 对每个查询 token 验一个 IPA，两个 Block 布局共享块证明内核和 8、32、128 三个阶段块高。服务端保有定点向量以打分和出证，VIDA 与 Block 在文档证明中只打开承诺。完整查询验证会重放图搜索、重建候选并核对 MaxSim 排序。独立 rerank 验证请求指定的候选。新的布局清单同时签署文档根、码本摘要和适用的倒排根，并绑定受信源快照；旧源根保留在签名快照内，供建库校验和旧版复核使用。[实施计划](docs/unified-document-tree-plan.md) · [离线建树](crates/authentication/src/unified.rs) · [在线验证](crates/authentication/src/unified_query.rs) · [验收记录](docs/evidence/unified-document-trees.json)
+
+已有准备材料可执行 `bundle-owner DATA DATA/bundles` 和 `first-visit publish DATA/bundles DATA/public` 生成并发布四个新根。常规 `benchmark` 命令会检查新布局文件并补建缺失的目录。首次访问从 TLS 来源获取当次清单，旧计划及归档继续使用原布局编号。
+
+## 历史方案和验证入口
 
 | 名称 | 线路值 | 三个阶段怎样验证 |
 |---|---:|---|

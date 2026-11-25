@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from artifact.common import ROOT, binary, digest, environment
-from artifact.data import prepare, reference
+from artifact.data import has_layout_catalog, prepare, publish_bundles, reference
 
 
 class OwnerPreparationTests(unittest.TestCase):
@@ -24,6 +24,15 @@ class OwnerPreparationTests(unittest.TestCase):
             for subdir in ('public','bundles','native-material'):
                 names.extend(str(p.relative_to(a)) for p in (a/subdir).rglob('*') if p.is_file())
             self.assertEqual({p:digest(a/p) for p in names}, {p:digest(b/p) for p in names})
+            # Resume after a signed layout or its content-addressed tree was only partly copied.
+            bundles = a / 'bundles'
+            pins = (bundles / 'block_base.pins').read_bytes()
+            tree = bundles / f'document-{pins[96:128].hex()}.tree'
+            tree.unlink()
+            self.assertFalse(has_layout_catalog(bundles, 'block_base'))
+            publish_bundles(a, reuse_catalog=True)
+            self.assertEqual(digest(tree), digest(b / tree.relative_to(a)))
+            self.assertTrue(has_layout_catalog(bundles, 'block_base'))
             # A source with changed bytes must not accept the completed shard marker.
             raw = a/'inputs/raw.npy'
             changed = bytearray(raw.read_bytes())

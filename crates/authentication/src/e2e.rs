@@ -571,9 +571,7 @@ pub(super) fn e_client_inner(
             && vo.request_hash == hash(b"four-method.request.v1", r)?,
         "request binding"
     );
-    let q = FixedQueryV3::new(r.request.query.clone())?;
-    let d = usize::from(q.source.dimension);
-    let m = usize::from(q.source.token_count);
+    let d = usize::from(r.request.query.dimension);
     let parse_ms = db_ms(t);
     let t = Instant::now();
     let (auth, material) = if r.cache {
@@ -619,6 +617,23 @@ pub(super) fn e_client_inner(
             && am.representation == e_repr(r.method),
         "owner context"
     );
+    verify_arithmetic(r, material, vo, cache, downstream, total, parse_ms, t)
+}
+
+// Caller has already authenticated the exact ordered materials against the pinned root.
+pub(super) fn verify_arithmetic(
+    r: &ERequest,
+    material: &[EMaterial],
+    vo: EResponse,
+    cache: Option<&ECache>,
+    downstream: bool,
+    total: Instant,
+    parse_ms: f64,
+    t: Instant,
+) -> anyhow::Result<(CandidateMatricesV3, serde_json::Value)> {
+    let q = FixedQueryV3::new(r.request.query.clone())?;
+    let d = usize::from(q.source.dimension);
+    let m = usize::from(q.source.token_count);
     anyhow::ensure!(
         material.len() == r.ids.len() && !material.is_empty(),
         "material count"
@@ -749,7 +764,7 @@ pub(super) fn e_client_inner(
             request: r.request.clone(),
             documents: vec![],
             matrices,
-            source: am.source,
+            source: r.request.manifest_digest,
             global_rows: rows,
         };
         let encoded: Vec<_> = material

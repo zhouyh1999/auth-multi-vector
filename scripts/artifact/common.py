@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = tomli.loads((ROOT / 'config.toml').read_text())
 METHODS = ('raw', 'vida_per_token', 'vida_batched', 'block_fast')
 CODES = (0, 1, 2, 5)
+UNIFIED_METHODS = ('raw_unified', 'vida_per_token_unified', 'block_base', 'block_postings')
+UNIFIED_CODES = (10, 11, 15, 16)
 SCOPES = ('coarse', 'fine', 'rerank', 'all')
 
 

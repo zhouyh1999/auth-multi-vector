@@ -2,24 +2,27 @@
 import itertools
 import json
 import math
-from .common import CODES, CONFIG, METHODS, SCOPES, binary, digest, read, require, within, write
+from .common import CODES, CONFIG, METHODS, UNIFIED_CODES, UNIFIED_METHODS, SCOPES, binary, digest, read, require, within, write
 from .run import plan_for
 
 
 def audit(dataset, work, run, *, recorded_binary=None):
     # Archived measurements can be inspected using only the shipped trust and native fixtures.
+    plan = read(run / 'plan.json')
+    unified = plan['label'].startswith('unified-')
+    methods, codes = (UNIFIED_METHODS, UNIFIED_CODES) if unified else (METHODS, CODES)
     if recorded_binary is None:
         expected_binary = digest(binary('first-visit'))
         anchors = work / 'bundles/anchors.bin'
-        pins = {m: (work / 'bundles' / (m + '.pins')).read_bytes() for m in METHODS}
+        pins = {m: (work / 'bundles' / (m + '.pins')).read_bytes() for m in methods}
     else:
         expected_binary = recorded_binary
         anchors = work / 'public/anchors.bin'
         published = read(work / 'publication.json')['methods']
-        pins = {m: bytes.fromhex(published[m]['index'] + ''.join(published[m]['stages'])) for m in METHODS}
-    require(all(len(value) == 128 for value in pins.values()), 'pin set')
+        pins = {m: bytes.fromhex(published[m]['index'] + ''.join(published[m]['stages'])) for m in methods}
+    require(all(len(value) == (160 if method == 'block_postings' else 128)
+                for method, value in pins.items()), 'pin set')
 
-    plan = read(run / 'plan.json')
     require(plan == plan_for(dataset, plan['label']), 'plan order or policy changed')
     records = run / 'records'
     ident = read(records / 'identity.json')
@@ -42,7 +45,8 @@ def audit(dataset, work, run, *, recorded_binary=None):
     count = full = warm = 0
     require({p.name for p in records.glob('q*.jsonl')} == {f'q{i:04}.jsonl' for i in plan['ids']}, 'query files')
     packets = {f.name: (f.stat().st_size, digest(f)) for f in (work / 'public').glob('*.bin')}
-    if recorded_binary is None:
+    cluster_pin = None
+    if recorded_binary is None and not unified:
         cluster_pin = ((work / 'public/block_fast.all.bin').read_bytes()[-32:].hex()
                        if (work / 'bundles/cluster-postings-v1.directory').is_file() else None)
     for q in plan['ids']:
@@ -51,11 +55,11 @@ def audit(dataset, work, run, *, recorded_binary=None):
         for line in (records / f'q{q:04}.jsonl').read_bytes().splitlines():
             r = json.loads(line)
             m, stage = r['policy'], r['stage']
-            code, idx = CODES[METHODS.index(m)], SCOPES.index(stage)
+            code, idx = codes[methods.index(m)], SCOPES.index(stage)
             cell = (code, idx, r['round'])
             require(cell in missing and r['query_id'] == q and r['verified'] and r['reference_parity'], 'request coverage')
             missing.remove(cell)
-            layout = [8,32,128] if code == 5 else [1,1,1]
+            layout = [8,32,128] if code in (5,15,16) else [1,1,1]
             require(r['layout'] == layout and r['stage_methods'] == [code]*3 and r['digest_fetches'] == 1, 'route')
             require(r['cache_policy'] == 'first_visit' and r['threads'] == ident['threads'] and
                     r['cpu_affinity'] == ident['cpu_affinity'] and r['owner_documents'] == ident['owner_documents'],
@@ -64,15 +68,16 @@ def audit(dataset, work, run, *, recorded_binary=None):
             receipt = receipts.pop(d['id'])
             require((receipt['method'], receipt['stage'], receipt['payload_bytes']) == (m,stage,d['payload_bytes'])
                     and d['tls'] == 'TLSv1.3' and not d['session_reused'] and d['origin_verified'] and d['receipt_checked']
-                    and d['stage_manifests'] == (3 if idx == 3 else 1) and d['source_manifests'] == 1, 'receipt')
+                    and d['stage_manifests'] == (0 if unified else 3 if idx == 3 else 1) and d.get('layout_manifests',0) == int(unified) and d['source_manifests'] == 1, 'receipt')
             require(packets[f'{m}.{stage}.bin'] == (d['payload_bytes'], d['body_sha256']), 'publication bytes')
             method_pins = pins[m]
             require(r['new_index_pin'] == method_pins[:32].hex() == native[q]['snapshot'] == ident['source'] and r['new_stage_pins'] ==
                     [method_pins[32+i*32:64+i*32].hex() if idx in (3,i) else '00'*32 for i in range(3)], 'fetched pins')
             bill = r['wire_parts']
             if recorded_binary is None:
-                postings = code == 5 and idx == 3 and cluster_pin is not None
-                require(r['new_cluster_pin'] == (cluster_pin if postings else None)
+                postings = idx == 3 and (code == 16 or (code == 5 and cluster_pin is not None))
+                expected_cluster = method_pins[128:].hex() if code == 16 else cluster_pin
+                require(r['new_cluster_pin'] == (expected_cluster if postings else None)
                         and ('cluster_postings_bytes' in bill) == postings, 'cluster proof route')
                 if postings:
                     phase = r['server_phases']
@@ -94,11 +99,11 @@ def audit(dataset, work, run, *, recorded_binary=None):
                     require(r['execution_digest'] == native[q]['stage_digests'][idx], 'native stage matrix')
                 require(r['height'] == layout[idx] and answers.setdefault(idx, r['execution_digest']) == r['execution_digest'],
                         'authenticated matrix comparison')
-                require(bill['similarity_table_bytes'] == (0 if code == 0 else 4*32*r['real_rows']), 'table encoding')
-                if code in (1,2):
-                    proofs = 32 if code == 1 else 1
+                require(bill['similarity_table_bytes'] == (0 if code in (0,10) else 4*32*r['real_rows']), 'table encoding')
+                if code in (1,2,11):
+                    proofs = 32 if code in (1,11) else 1
                     require(bill['ipa_argument_bytes'] == 544*proofs and bill['aggregated_claim_bytes'] == 32*proofs, 'IPA count')
-                if code == 5:
+                if code in (5,15,16):
                     require(bill['projection_or_direct_opening_bytes'] > 0 and bill['ipa_argument_bytes'] > 0, 'block proof')
             warm += r['warmup']
             count += 1

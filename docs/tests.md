@@ -11,7 +11,8 @@
 | 行/列投影、证明编解码 | [gem-matrix-proof/src](../crates/gem-matrix-proof/src) 和 [vendor_vectors.rs](../crates/e2e-benchmark/tests/vendor_vectors.rs)。解析器维度边界、原版 Merlin 已知答案、固定生成元和并行证明一致性。 |
 | 原协议 copy 与实测分支重叠的单元测试 | [gem-auth-scheme-v3/src](../crates/gem-auth-scheme-v3/src) 保留原协议两种表示的完整测试，包括有界解析、空入口、损坏证明及精确披露。实测生成树内原测试曾把相同夹具发到另一种帧格式，并遗漏该入口要求的固定配置。首次失败和修正依据见[原始失败](evidence/test.log)。 |
 | 正常客户端入口与文件持久化 | [gem-cli/tests](../crates/gem-cli/tests) 保留跨进程客户端、快照、兼容载入、签名与旧参数拒绝测试。线程默认值随可用 CPU 缩小，显式指定仍校验。 |
-| 四方案端到端与拒绝行为 | [regression.rs](../crates/authentication/src/regression.rs) 从实际 release 的 4 个诚实全查询 VO 产生 52 个定向变体。每个变体与对应诚实响应共用请求、公钥、发布和验证函数。[结构化拒绝原因](../results/sample/sample-cupx2_hd/rejections.json) |
+| 统一文档树的完整查询 | [四布局定向测试](../crates/authentication/src/unified_regression.rs) 使用正式接收函数验证样本响应，再分别检查缺失的必需字段、材料、布局、证明、名单和排序。样本与完整 LoTTE 索引的运行口径、结果和原生参考核对见[验收记录](evidence/unified-document-trees.json)。 |
+| 历史四方案端到端与拒绝行为 | [regression.rs](../crates/authentication/src/regression.rs) 从实际 release 的 4 个诚实全查询 VO 产生 52 个定向变体。每个变体与对应诚实响应共用请求、公钥、发布和验证函数。[结构化拒绝原因](../results/sample/sample-cupx2_hd/rejections.json) |
 | 编排、准备与独立参考 | [Python 测试](../scripts/tests) 核对内容篡改、路径边界、冻结顺序、原始样本排名、两次从零准备、损坏分片的重试拒绝。[独立定点程序](../tools/verify_frozen_sample.py) 独立重放 2857 并核对三个阶段的矩阵。 |
 
 四条 workspace 默认 ignored 中，两条百万坐标 witness 测试和一条并行证明一致性测试已用 release 显式执行。另一条历史 10k 原始快照测试需要 `GEM_RAW_AUTH_AUDIT_ARTIFACT_ROOT` 指向独立的 10,000 文档、661 条查询及 `snapshot/server/snapshot.auth3`，并设置 `GEM_RAW_AUTH_AUDIT_OUTPUT`。当前冻结 LoTTE 使用另一种快照格式，此历史用例的实际状态见[验收报告](acceptance.md)。

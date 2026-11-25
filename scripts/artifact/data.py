@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import shutil
 
-from .common import CONFIG, check_files, digest, execute, read, require, within, write
+from .common import CONFIG, UNIFIED_METHODS, check_files, digest, execute, read, require, within, write
 
 
 def catalog(dataset):
@@ -65,10 +65,20 @@ def sample_inputs(work):
         execute('population-owner', work, layout)
 
 
+def has_layout_catalog(bundles, method):
+    release = bundles / f'{method}.bin'
+    pins = bundles / f'{method}.pins'
+    if not release.is_file() or not pins.is_file():
+        return False
+    roots = pins.read_bytes()
+    expected = 160 if method == 'block_postings' else 128
+    return len(roots) == expected and (bundles / f'document-{roots[96:128].hex()}.tree').is_file()
+
+
 def publish_bundles(work, *, reuse_catalog=False):
     bundles = work / 'bundles'
     bundles.mkdir(exist_ok=True)
-    if not reuse_catalog or not (bundles / 'cluster-postings-v1.directory').is_file():
+    if not reuse_catalog or not all(has_layout_catalog(bundles, name) for name in UNIFIED_METHODS):
         execute('bundle-owner', work, bundles)
     execute('first-visit', 'publish', bundles, work / 'public')
 

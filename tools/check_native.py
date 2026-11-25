@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGES = ('coarse', 'fine', 'rerank')
-METHODS = ('raw', 'vida_per_token', 'vida_batched', 'block_fast')
+METHODS = ('raw', 'vida_per_token', 'vida_batched', 'block_fast', 'raw_unified', 'vida_per_token_unified', 'block_base', 'block_postings')
 
 
 def require(condition, message):
@@ -43,7 +43,7 @@ def check_run(run, references):
     rounds = plan['repeats'] + plan['warmups']
     count = 0
     for q in plan['ids']:
-        cells = {(METHODS[(0, 1, 2, 5).index(code)], stages[s], i)
+        cells = {(METHODS[(0, 1, 2, 5, 10, 11, 15, 16).index(code)], stages[s], i)
                  for code in plan['policies'] for s in plan['stages'] for i in range(rounds)}
         with (run / 'records' / f'q{q:04}.jsonl').open('rb') as stream:
             for r in map(json.loads, stream):

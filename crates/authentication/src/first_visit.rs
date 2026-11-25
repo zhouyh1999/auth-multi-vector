@@ -24,6 +24,7 @@ pub(super) fn owner_key_for_server() -> [u8; 32] {
 pub(super) fn visit_method(p: u8) -> anyhow::Result<&'static str> {
     VISIT_METHODS
         .iter()
+        .chain(UNIFIED_METHODS.iter())
         .find(|v| v.0 == p)
         .map(|v| v.1)
         .ok_or_else(|| anyhow::anyhow!("unknown first-visit method"))
@@ -37,6 +38,7 @@ pub(super) struct VisitTrust {
     pub(super) index: Hash,
     pub(super) stages: [Hash; 3],
     pub(super) postings: Option<Hash>,
+    pub(super) release: Option<UnifiedRelease>,
     pub(super) book_sizes: [usize; 2],
 }
 pub(super) fn verify_visit(
@@ -46,6 +48,11 @@ pub(super) fn verify_visit(
     scope: usize,
 ) -> anyhow::Result<VisitTrust> {
     anyhow::ensure!(scope <= 3 && body.len() <= 32768);
+    if unified(policy) {
+        let release: UnifiedRelease = e_decode(body)?;
+        release.check(keys, policy)?;
+        return release.trust(scope);
+    }
     let (packet, postings): (VisitBundle, _) = decode_with_pin(body)?;
     anyhow::ensure!(
         postings.is_none() || (policy == BLOCK_POWER_METHOD && scope == 3),
@@ -81,6 +88,7 @@ pub(super) fn verify_visit(
         index,
         stages,
         postings,
+        release: None,
         book_sizes: [base.coarse_count as usize, base.fine_count as usize],
     })
 }
@@ -124,6 +132,26 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
                 }
             }
             gem_cli::full_snapshot::atomic_bytes(&out.join(format!("{name}.{scope}.bin")), &bytes)?;
+        }
+    }
+    if UNIFIED_METHODS
+        .iter()
+        .any(|(_, name)| input.join(format!("{name}.bin")).is_file())
+    {
+        for (policy, name) in UNIFIED_METHODS {
+            let bytes = std::fs::read(input.join(format!("{name}.bin")))?;
+            let release: UnifiedRelease = e_decode(&bytes)?;
+            release.check(&keys, policy)?;
+            anyhow::ensure!(
+                release.audit_pins() == std::fs::read(input.join(format!("{name}.pins")))?,
+                "unified publication identity"
+            );
+            for scope in VISIT_STAGES {
+                gem_cli::full_snapshot::atomic_bytes(
+                    &out.join(format!("{name}.{scope}.bin")),
+                    &bytes,
+                )?;
+            }
         }
     }
     Ok(())
@@ -254,7 +282,7 @@ impl VisitClient {
         Ok((
             trust,
             serde_json::json!({"id":id,"tls":"TLSv1.3","session_reused":false,"origin_verified":true,
-            "source_manifests":1,"stage_manifests":if stage==3{3}else{1},"receipt_checked":true,
+            "source_manifests":1,"layout_manifests":usize::from(unified(policy)),"stage_manifests":if unified(policy){0}else if stage==3{3}else{1},"receipt_checked":true,
             "connect_tls_ms":ms(begin,connected),"http_ms":ms(connected,received),"verify_derive_ms":ms(received,verified),
             "http_request_bytes":request.len(),"http_header_bytes":header_bytes,"payload_bytes":len,"body_sha256":hex::encode(openssl::sha::sha256(&body))}),
         ))

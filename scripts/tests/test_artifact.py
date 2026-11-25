@@ -33,6 +33,8 @@ class ArtifactTests(unittest.TestCase):
         self.assertEqual(len(set(ids)), 2931)
         self.assertEqual(prefix['stages'], [3])
         self.assertEqual(prefix['policies'], list(common.CODES))
+        new = plan_for('lotte', 'unified-prefix512')
+        self.assertEqual(new, dict(prefix, label='unified-prefix512', policies=list(common.UNIFIED_CODES)))
 
     def test_linked_output_is_rejected_before_write(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(common, 'ROOT', Path(tmp)):

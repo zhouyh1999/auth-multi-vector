@@ -6,10 +6,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from .common import CONFIG, ROOT, execute, output, read, require, within, write
+from .common import CONFIG, ROOT, UNIFIED_CODES, execute, output, read, require, within, write
 
 
 def plan_for(dataset, label):
+    if label.startswith('unified-'):
+        plan = plan_for(dataset, label.removeprefix('unified-'))
+        return dict(plan, label=label, policies=list(UNIFIED_CODES))
     fixtures = within(CONFIG['paths']['fixtures'])
     if dataset == 'sample':
         require(label == 'sample', 'sample requires sample plan')

@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--peer", default="127.0.0.1")
     args = parser.parse_args()
-    from common import ROOT as package, output
+    from common import ROOT as package, UNIFIED_METHODS, output
     ROOT = output(args.state.absolute().relative_to(package), 'results')
     os.umask(0o077)
     cert,key=ROOT/'source-v1.pem',ROOT/'source-v1.key'
@@ -33,6 +33,11 @@ def main():
     if not token.exists():token.write_text(secrets.token_hex(32)+'\n')
     expected='Bearer '+token.read_text().strip()
     payload={f'/lotte-pooled-dev/{m}/{s}':(args.public/f'{m}.{s}.bin').read_bytes() for m in METHODS for s in SCOPES}
+    for method in UNIFIED_METHODS:
+        for scope in SCOPES:
+            file = args.public / f'{method}.{scope}.bin'
+            if file.is_file():
+                payload[f'/lotte-pooled-dev/{method}/{scope}'] = file.read_bytes()
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version=ctx.maximum_version=ssl.TLSVersion.TLSv1_3
     ctx.num_tickets=0

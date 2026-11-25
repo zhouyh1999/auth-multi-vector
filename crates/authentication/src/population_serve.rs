@@ -4,13 +4,15 @@ use super::*;
 pub(super) type PopPoint = curve25519_dalek::ristretto::RistrettoPoint;
 pub(super) struct PopCatalog {
     pub(super) auth: EAuth,
-    pub(super) tree: PopArc<gem_auth_v3::DocumentTreeV3>,
+    pub(super) tree: Option<PopArc<gem_auth_v3::DocumentTreeV3>>,
+    pub(super) material_hashes: Vec<Hash>,
     pub(super) encoded: Vec<Hash>,
     pub(super) decoded: Vec<PopPoint>,
 }
 pub struct PopulationService {
     pub(super) source: PreparedSchemeSnapshotV3,
-    postings: Option<ClusterCatalog>,
+    pub(super) postings: Option<ClusterCatalog>,
+    pub(super) layouts: BTreeMap<u8, UnifiedCatalog>,
     pub(super) offsets: Vec<u64>,
     pub(super) block_offsets: Vec<usize>,
     pub(super) fixed: Vec<i16>,
@@ -20,8 +22,8 @@ pub struct PopulationService {
 pub(super) fn pop_route(policy: u8, cached: bool) -> ([u8; 3], [usize; 3]) {
     debug_assert!(!cached);
     (
-        [policy; 3],
-        if policy == BLOCK_POWER_METHOD {
+        [arithmetic(policy); 3],
+        if arithmetic(policy) == BLOCK_POWER_METHOD {
             [8, 32, 128]
         } else {
             [1; 3]
@@ -44,7 +46,7 @@ pub(super) fn pop_empty_server(work: FairWork) -> EServer {
 impl PopulationService {
     pub fn open(
         root: &PopPath,
-        source: PreparedSchemeSnapshotV3,
+        mut source: PreparedSchemeSnapshotV3,
         trusted: &TrustedSchemeSnapshotV3,
         offsets: Vec<u64>,
         shards: &[PopulationShard],
@@ -98,11 +100,12 @@ impl PopulationService {
         anyhow::ensure!(fixed.len() == total * POP_DIM);
         let key = owner_key_for_server();
         // Owner bundles and native material are sibling directories in a prepared dataset.
-        let postings = if policies.contains(&BLOCK_POWER_METHOD) {
-            ClusterCatalog::open(&root.with_file_name("bundles"), trusted, key)?
-        } else {
-            None
-        };
+        let postings =
+            if policies.contains(&BLOCK_POWER_METHOD) || policies.contains(&POSTINGS_LAYOUT) {
+                ClusterCatalog::open(&root.with_file_name("bundles"), trusted, key)?
+            } else {
+                None
+            };
         let representations = policies
             .iter()
             .map(|&p| {
@@ -115,17 +118,43 @@ impl PopulationService {
             let prefix = root.join(format!("global-h{h}-r{repr}"));
             let auth: EAuth = e_decode(&std::fs::read(prefix.with_extension("auth"))?)?;
             e_auth(&auth, key)?;
-            let tree: gem_auth_v3::DocumentTreeV3 =
-                e_decode(&std::fs::read(prefix.with_extension("tree"))?)?;
             anyhow::ensure!(
                 auth.manifest.source == trusted.expected_manifest_digest
                     && auth.manifest.stage == 2
                     && auth.manifest.h == h
                     && auth.manifest.representation == repr
                     && auth.manifest.leaf_count == base.document_count
-                    && tree.document_count == base.document_count
-                    && tree.root()? == auth.manifest.root
             );
+            let is_layout = |p| {
+                let (methods, heights) = pop_route(p, false);
+                heights[2] == h && e_repr(methods[2]) == repr
+            };
+            let tree = if policies.iter().any(|&p| !unified(p) && is_layout(p)) {
+                let tree: gem_auth_v3::DocumentTreeV3 =
+                    e_decode(&std::fs::read(prefix.with_extension("tree"))?)?;
+                anyhow::ensure!(
+                    tree.document_count == base.document_count
+                        && tree.root()? == auth.manifest.root
+                );
+                Some(PopArc::new(tree))
+            } else {
+                None
+            };
+            let mut material_hashes = Vec::new();
+            if policies.iter().any(|&p| unified(p) && is_layout(p)) {
+                let file = if repr == 0 {
+                    "leaves-raw.bin".to_owned()
+                } else {
+                    format!("leaves-{h}.bin")
+                };
+                material_hashes.reserve_exact(n);
+                for shard in shards {
+                    let leaves = pop_read_points(&pop_shard_file(root, shard.doc_start, &file))?;
+                    anyhow::ensure!(leaves.len() == shard.doc_end - shard.doc_start);
+                    material_hashes.extend(leaves);
+                }
+                anyhow::ensure!(material_hashes.len() == n);
+            }
             let mut encoded = Vec::new();
             let mut decoded = Vec::new();
             if repr == 1 {
@@ -152,7 +181,8 @@ impl PopulationService {
                 (h, repr),
                 PopCatalog {
                     auth,
-                    tree: PopArc::new(tree),
+                    tree,
+                    material_hashes,
                     encoded,
                     decoded,
                 },
@@ -198,7 +228,30 @@ impl PopulationService {
             e_prepare(&mut book, &hs, [19; 32])?;
             books.push(book);
         }
+        let layouts = policies
+            .iter()
+            .copied()
+            .filter(|p| unified(*p))
+            .map(|p| {
+                Ok((
+                    p,
+                    UnifiedCatalog::open(
+                        &root.with_file_name("bundles"),
+                        p,
+                        &[trusted.owner_public_key, key],
+                        trusted.expected_manifest_digest,
+                    )?,
+                ))
+            })
+            .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+        if policies.iter().all(|&p| unified(p)) {
+            // Historical snapshots include the old indexes. New requests need only their
+            // authenticated field digests for openings, plus the new layout trees.
+            source.raw_tree.levels.clear();
+            source.tree.levels.clear();
+        }
         Ok(Self {
+            layouts,
             source,
             postings,
             offsets,
@@ -310,7 +363,9 @@ impl PopulationService {
         stage.auth.insert(k, owner.auth.clone());
         stage.materials.insert(k, material);
         stage.indices.insert(k, ids.to_vec());
-        stage.trees.insert(k, PopArc::clone(&owner.tree));
+        if let Some(tree) = &owner.tree {
+            stage.trees.insert(k, PopArc::clone(tree));
+        }
         Ok(stage)
     }
 

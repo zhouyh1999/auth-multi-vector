@@ -66,6 +66,10 @@ mod first_visit;
 use first_visit::*;
 #[path = "measure_visit.rs"]
 mod measure_visit;
+#[path = "unified.rs"]
+mod unified;
+use unified::*;
+pub use unified::{UNIFIED_METHODS, check_unified_fixture, prepare_unified};
 #[path = "regression.rs"]
 mod regression;
 pub use first_visit::{VisitClient, publish_visit_bundles};

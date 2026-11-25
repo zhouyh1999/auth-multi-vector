@@ -124,7 +124,7 @@ fn main() -> Result<()> {
     // The same offline material-owner key signs both the directory and the stage catalogs.
     let key = SigningKey::from_bytes(&[19; 32]);
     gem::prepare_cluster_postings(&envelope.prepared, &key, out)?;
-    let raw = envelope.prepared.public;
+    let raw = &envelope.prepared.public;
     let public = gem::SchemePublicPayloadV3 {
         entries: raw.entries.clone(),
         raw_centroids: Some(raw.clone()),
@@ -168,5 +168,6 @@ fn main() -> Result<()> {
         )?;
         fs::write(out.join(format!("{name}.bin")), packet)?;
     }
+    gem::prepare_unified(&envelope.prepared, &full.join("native-material"), out, &key)?;
     Ok(())
 }

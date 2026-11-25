@@ -17,7 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('validate-data','import','prepare','reference','benchmark','test-e2e','audit','report'))
     parser.add_argument('--dataset', choices=('sample','lotte'), required=True)
-    parser.add_argument('--plan', choices=('sample','smoke','prefix512','full'))
+    parser.add_argument('--plan', choices=('sample','smoke','prefix512','full','unified-sample','unified-smoke','unified-prefix512','unified-full'))
     parser.add_argument('--source', type=Path, help='directory containing inputs/ and native-material/')
     parser.add_argument('--run', help='run directory relative to the workspace')
     parser.add_argument('--recorded-binary', metavar='SHA256',
@@ -65,7 +65,7 @@ def main():
             else:
                 print(json.dumps(audit(dataset, work, run)))
         else:
-            label = args.plan or ('sample' if dataset == 'sample' else 'smoke')
+            label = args.plan or ('unified-sample' if dataset == 'sample' else 'unified-smoke')
             plan = plan_for(dataset, label)
             if args.command == 'test-e2e':
                 prepare(dataset, work)
@@ -76,7 +76,11 @@ def main():
                 publish_bundles(work, reuse_catalog=True)
             run = benchmark(dataset, work, plan)
             print(json.dumps(audit(dataset, work, run)))
-            if dataset == 'sample' and args.command == 'test-e2e':
+            if dataset == 'sample' and args.command == 'test-e2e' and label.startswith('unified-'):
+                with (run / 'rejections.json').open('w') as output_file:
+                    subprocess.run([binary('first-visit'), 'check-unified', work/'public', run/'fixtures'],
+                                   stdout=output_file, check=True)
+            elif dataset == 'sample' and args.command == 'test-e2e':
                 frozen = ROOT/'tests/fixtures/sample'
                 index = (work/'bundles/raw.pins').read_bytes()[:32]
                 for method in METHODS:
