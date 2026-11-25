@@ -32,6 +32,21 @@ pub fn check_unified_fixture(public: &Path, capture: &Path) -> anyhow::Result<se
         if policy != RAW_LAYOUT {
             cases.push("ipa");
         }
+        if joined_books(policy) {
+            let reply: Reply = e_decode(&bytes)?;
+            ensure!(reply.books.len() == 1 && reply.books[0].proof.projection.is_some());
+            cases.extend([
+                "joint_coarse_score",
+                "joint_fine_score",
+                "truncated_book",
+                "missing_book",
+                "second_book",
+                "joint_commitment",
+                "joint_ipa",
+                "wrong_book_stage",
+                "old_layout_version",
+            ]);
+        }
         let mut rejected = Vec::new();
         for case in cases {
             let mut reply: Reply = e_decode(&bytes)?;
@@ -40,6 +55,43 @@ pub fn check_unified_fixture(public: &Path, capture: &Path) -> anyhow::Result<se
             match case {
                 "request" => reply.request_hash[0] ^= 1,
                 "codebook" => reply.books[0].material.rows += 1,
+                "joint_coarse_score" => reply.books[0].proof.table[0] ^= 1,
+                "joint_fine_score" => {
+                    reply.books[0].proof.table[book_rows(&release.source)[0]] ^= 1
+                }
+                "truncated_book" => {
+                    reply.books[0].proof.table.pop();
+                }
+                "missing_book" => reply.books.clear(),
+                "second_book" => {
+                    let second = e_decode(&e_encode(&reply.books[0])?)?;
+                    reply.books.push(second);
+                }
+                "joint_commitment" => reply.books[0].material.points[0][0] ^= 1,
+                "joint_ipa" => {
+                    reply.books[0].proof.projection.take();
+                }
+                "wrong_book_stage" => {
+                    let book = reply.books.pop().context("joined book")?;
+                    let rows = book.material.rows;
+                    ensure!(
+                        book.verify(&r.stage(0, vec![(0, rows)]), release.manifest.books[0])
+                            .is_err()
+                    );
+                    rejected.push(case);
+                    continue;
+                }
+                "old_layout_version" => {
+                    let mut old = release.clone();
+                    old.manifest.version = 1;
+                    old.signature = SigningKey::from_bytes(&[19; 32])
+                        .sign(&old.manifest.digest()?)
+                        .to_bytes()
+                        .to_vec();
+                    ensure!(old.check(&keys, policy).is_err());
+                    rejected.push(case);
+                    continue;
+                }
                 "doc_id" => docs.rows[0].metadata.doc_id ^= 1,
                 "length" => docs.rows[0].metadata.token_count += 1,
                 "material" => {

@@ -11,6 +11,11 @@ struct Query {
     candidates: Vec<u32>,
 }
 impl Query {
+    fn codebook_statement(&self, rows: usize) -> ERequest {
+        let mut statement = self.stage(0, vec![(0, rows)]);
+        statement.stage = CODEBOOK_STAGE;
+        statement
+    }
     fn stage(&self, i: usize, ids: Vec<(u32, usize)>) -> ERequest {
         ERequest {
             request: self.request.clone(),
@@ -217,6 +222,24 @@ struct Book {
     material: EMaterial,
     proof: Proof,
 }
+impl Book {
+    fn prove(s: &EServer, request: &ERequest) -> anyhow::Result<Self> {
+        Ok(Self {
+            material: s.materials[&(request.h, e_repr(request.method))][0].clone(),
+            proof: Proof::make(s, request)?,
+        })
+    }
+
+    fn verify(self, request: &ERequest, pin: Hash) -> anyhow::Result<Vec<Similarity>> {
+        ensure!(e_leaf(&self.material)? == pin, "codebook digest");
+        Ok(self
+            .proof
+            .verify(request, &[self.material])?
+            .pop()
+            .context("codebook matrix")?
+            .2)
+    }
+}
 #[derive(Serialize, Deserialize)]
 struct Graph {
     entries: Vec<Option<u32>>,
@@ -301,6 +324,51 @@ impl PopulationService {
             path: self.layouts[&r.policy].tree.prove(&ids)?,
         })
     }
+    fn prove_books(
+        &mut self,
+        r: &Query,
+        q: &FixedQueryV3,
+    ) -> anyhow::Result<(Vec<Book>, Option<FixedExecutionV3>)> {
+        if r.scope == 2 {
+            return Ok((vec![], None));
+        }
+        let all = r.scope == 3;
+        if joined_books(r.policy) {
+            let sizes = book_rows(&self.source.trusted);
+            let s = self
+                .joined_book
+                .as_mut()
+                .context("joined codebook not loaded")?;
+            s.work.request = r.request.clone();
+            s.work.matrices[0].2 = fixed_similarity_table_v3(q, &s.work.documents[0])?;
+            let book = Book::prove(s, &r.codebook_statement(s.work.global_rows))?;
+            let execution = if all {
+                let [coarse, fine] = split_book_scores(
+                    &s.work.matrices[0].2,
+                    sizes,
+                    usize::from(q.source.token_count),
+                )?;
+                Some(self.search_with_books(q, &coarse, fine)?)
+            } else {
+                None
+            };
+            return Ok((vec![book], execution));
+        }
+        let mut books = Vec::new();
+        for (i, s) in self.books.iter_mut().enumerate() {
+            if !all && i != r.scope as usize {
+                continue;
+            }
+            s.work.request = r.request.clone();
+            if all || arithmetic(r.policy) != 0 {
+                s.work.matrices[0].2 = fixed_similarity_table_v3(q, &s.work.documents[0])?;
+            }
+            books.push(Book::prove(s, &r.stage(i, vec![(0, s.work.global_rows)]))?);
+        }
+        let execution = if all { Some(self.search(q)?) } else { None };
+        Ok((books, execution))
+    }
+
     fn unified_server(
         &mut self,
         bytes: &[u8],
@@ -310,32 +378,16 @@ impl PopulationService {
         let q = r.check(&catalog.release)?;
         let pin = catalog.release.manifest.postings;
         let all = r.scope == 3;
+        let (books, ex) = self.prove_books(&r, &q)?;
         let mut reply = Reply {
             request_hash: hash(b"gem.unified.query.v1", &r)?,
-            books: vec![],
+            books,
             docs: None,
             rerank: None,
             graph: None,
         };
         let mut phases = serde_json::json!({});
-        for i in 0..2 {
-            if !all && i != r.scope as usize {
-                continue;
-            }
-            let s = &mut self.books[i];
-            s.work.request = r.request.clone();
-            if all || arithmetic(r.policy) != 0 {
-                s.work.matrices[0].2 = fixed_similarity_table_v3(&q, &s.work.documents[0])?;
-            }
-            let (_, n, _) = &s.work.matrices[0];
-            let sr = r.stage(i, vec![(0, *n)]);
-            reply.books.push(Book {
-                material: s.materials[&(sr.h, e_repr(sr.method))][0].clone(),
-                proof: Proof::make(s, &sr)?,
-            });
-        }
         if all || r.scope == 2 {
-            let ex = if all { Some(self.search(&q)?) } else { None };
             let mut only = ComponentUsageV3::default();
             only.raw.extend(&r.candidates);
             let u = ex.as_ref().map(|e| &e.component_usage).unwrap_or(&only);
@@ -392,6 +444,21 @@ impl PopulationService {
                 });
             }
         }
+        phases["codebook_openings"] = serde_json::json!(reply.books.len());
+        phases["codebook_rows"] = serde_json::json!(
+            reply
+                .books
+                .iter()
+                .map(|book| book.material.rows)
+                .sum::<usize>()
+        );
+        phases["codebook_projections"] = serde_json::json!(
+            reply
+                .books
+                .iter()
+                .filter(|book| book.proof.projection.is_some())
+                .count()
+        );
         let bytes = e_encode(&reply)?;
         let bill = reply.bill(bytes.len())?;
         Ok((bytes, bill, phases))
@@ -469,31 +536,55 @@ fn receive(
             && reply.graph.is_some() == all
             && reply.docs.is_some() == (r.scope >= 2)
             && (all || reply.rerank.is_some() == (r.scope == 2))
-            && reply.books.len() == if all { 2 } else { usize::from(r.scope < 2) },
+            && reply.books.len()
+                == if all && !joined_books(r.policy) {
+                    2
+                } else {
+                    usize::from(r.scope != 2)
+                },
         "response coverage"
     );
     let base = release.source.signed.manifest.source();
-    let mut books = Vec::new();
-    for (j, book) in reply.books.into_iter().enumerate() {
-        let i = if all { j } else { r.scope as usize };
-        let n = [base.coarse_count, base.fine_count][i] as usize;
-        ensure!(
-            e_leaf(&book.material)? == release.manifest.books[i],
-            "codebook digest"
-        );
-        let matrices = book
-            .proof
-            .verify(&r.stage(i, vec![(0, n)]), &[book.material])?;
-        if !all {
-            if i == 0 {
-                select_fixed_clusters_v3(&matrices[0].2, &q, n)?;
-            }
-            return Ok((
-                hash(b"four-method.stage-verified-matrices.v1", &matrices)?,
-                n,
-            ));
+    let sizes = book_rows(&release.source);
+    let mut books = if joined_books(r.policy) && r.scope != 2 {
+        let n = sizes[0]
+            .checked_add(sizes[1])
+            .context("joined codebook row count")?;
+        let table = reply
+            .books
+            .pop()
+            .context("joined codebook")?
+            .verify(&r.codebook_statement(n), release.manifest.books[0])?;
+        let [coarse, fine] = split_book_scores(&table, sizes, usize::from(q.source.token_count))?;
+        match r.scope {
+            0 => vec![coarse],
+            1 => vec![fine],
+            _ => vec![coarse, fine],
         }
-        books.push(matrices.into_iter().next().context("codebook")?.2);
+    } else {
+        reply
+            .books
+            .into_iter()
+            .enumerate()
+            .map(|(j, book)| {
+                let i = if all { j } else { r.scope as usize };
+                book.verify(&r.stage(i, vec![(0, sizes[i])]), release.manifest.books[i])
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?
+    };
+    if r.scope < 2 {
+        let n = sizes[r.scope as usize];
+        let scores = books.pop().context("stage scores")?;
+        if r.scope == 0 {
+            select_fixed_clusters_v3(&scores, &q, n)?;
+        }
+        return Ok((
+            hash(
+                b"four-method.stage-verified-matrices.v1",
+                &vec![(0u32, n, scores)],
+            )?,
+            n,
+        ));
     }
     let docs = reply.docs.context("documents")?.verify(release)?;
     let ids: Vec<_> = docs.materials.iter().map(|m| (m.id, m.rows)).collect();

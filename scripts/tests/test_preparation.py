@@ -65,6 +65,20 @@ class OwnerPreparationTests(unittest.TestCase):
             # Resume after a signed layout or its content-addressed tree was only partly copied.
             bundles = a / 'bundles'
             pins = (bundles / 'block_base.pins').read_bytes()
+            self.assertEqual(pins[32:64], pins[64:96])
+            joined = bundles / f'codebook-{pins[32:64].hex()}.bin'
+            self.assertEqual((bundles/'block_postings.pins').read_bytes()[32:96],pins[32:96])
+            # A split-book v1 cache, a missing file and a torn content-addressed file all recover.
+            (bundles/'block_base.pins').write_bytes(pins[:64]+bytes(32)+pins[96:])
+            self.assertFalse(has_layout_catalog(bundles, 'block_base'))
+            publish_bundles(a, reuse_catalog=True)
+            self.assertEqual((bundles/'block_base.pins').read_bytes(),pins)
+            joined.unlink()
+            self.assertFalse(has_layout_catalog(bundles, 'block_postings'))
+            publish_bundles(a, reuse_catalog=True)
+            joined.write_bytes(b'truncated')
+            publish_bundles(a, reuse_catalog=True)
+            self.assertEqual(digest(joined), digest(b / joined.relative_to(a)))
             tree = bundles / f'document-{pins[96:128].hex()}.tree'
             tree.unlink()
             self.assertFalse(has_layout_catalog(bundles, 'block_base'))

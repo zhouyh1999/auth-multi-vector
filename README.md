@@ -72,11 +72,17 @@ bash scripts/isolated.sh "$py" tools/check_native.py results/native/lotte-refere
 | `block_base` | 15 | 每个 128-token 文档块一个承诺 | 文档叶的归属字段 |
 | `block_postings` | 16 | 同样的块承诺 | 独立的粗簇倒排树，每簇一个叶子 |
 
-每种方法只有一棵参与在线文档验证的二叉 Merkle 树，每篇文档一个真实叶子。叶子按布局依次绑定文档 ID 与真实 token 数、适用的簇归属、细量化码、邻接表和重排材料的字段哈希。客户端用一份多叶证明核对本次需要的文档，按重放或打分需要打开各字段。倒排版的文档叶省去归属字段及其摘要，服务端只为入选簇发送完整倒排名单及共享路径。粗细码本各用整本有序材料的一个摘要认证，入口表单独核对其签名清单中的摘要。
+每种方法只有一棵参与在线文档验证的二叉 Merkle 树，每篇文档一个真实叶子。叶子按布局绑定文档 ID、真实 token 数、适用的簇归属、细量化码、邻接表和重排材料。客户端用一份多叶证明核对本次打开的文档。倒排版将归属认证放在簇倒排树上，服务端发送入选簇的完整名单和共享路径。入口表由源快照中的签名摘要认证。
 
-Raw 在客户端从坐标重算，VIDA 对每个查询 token 验一个 IPA，两个 Block 布局共享块证明内核和 8、32、128 三个阶段块高。服务端保有定点向量以打分和出证，VIDA 与 Block 在文档证明中只打开承诺。完整查询验证会重放图搜索、重建候选并核对 MaxSim 排序。独立 rerank 验证请求指定的候选。新的布局清单同时签署文档根、码本摘要和适用的倒排根，并绑定受信源快照；旧源根保留在签名快照内，供建库校验和旧版复核使用。[实施计划](docs/unified-document-tree-plan.md) · [离线建树](crates/authentication/src/unified.rs) · [在线验证](crates/authentication/src/unified_query.rs) · [验收记录](docs/evidence/unified-document-trees.json)
+Raw 在客户端从两本码本的坐标重算，VIDA 对每本码本按查询 token 验证 IPA。两个 Block 布局都使用版本 2 清单。所有者核对原始码本的签名材料，将粗码本的行放在前面、细码本的行接在后面，每 8 行生成一个块承诺，最后一块按需补零。两个逻辑阶段指向同一份静态材料。签名清单绑定材料根、包含两个真实行数的源快照、文档根及适用的倒排根。[码本构建](crates/authentication/src/joint_codebook.rs) · [签名布局](crates/authentication/src/unified.rs)
 
-已有准备材料可执行 `bundle-owner DATA DATA/bundles` 和 `first-visit publish DATA/bundles DATA/public` 生成并发布四个新根。常规 `benchmark` 命令会检查新布局文件并补建缺失的目录。首次访问从 TLS 来源获取当次清单，旧计划及归档继续使用原布局编号。
+完整 Block 查询的 VO 携带一套码本承诺、一张分数表和一份投影 IPA。客户端验证后，按每个查询 token 和签名行数切开粗、细分数，用于选簇和图搜索。候选文档仍按每块 128 个 token 单独验证精排。单独请求 `coarse` 或 `fine` 时也验证同一份完整码本，只返回所选阶段的结果，因此两项独立诊断的耗时都包含统一码本的开销。`rerank` 请求只验证给定候选。运行记录的 `codebook_openings`、`codebook_projections` 和 `codebook_rows` 给出实际发送的码本数、投影证明数及总行数。[服务端与验证器](crates/authentication/src/unified_query.rs)
+
+已有数据直接运行常规 `benchmark` 即可从 v1 重新签发两个 Block 布局。也可依次运行 `bundle-owner DATA DATA/bundles` 和 `first-visit publish DATA/bundles DATA/public`。两个 Block 布局共用 `bundles/codebook-<根>.bin`，原有文档材料、文档树根及簇倒排根继续使用。首次访问通过 TLS 获取本次布局的签名清单。
+
+### 归档的两个分开证明的 Block 布局
+
+Git 标签 `archive/block-separate-codebooks-v1` 指向提交 `e20bde8`，保存了基础版和簇倒排版原有的粗 8、细 32、精排 128 实现及验证器。要复现旧结果或验证 v1 VO，可执行 `git worktree add --detach ../auth-gem-block-v1 archive/block-separate-codebooks-v1`，在该工作树用同一份源数据独立准备和运行。常用名称和线路值沿用上表，签名布局版本和摘要区分新旧协议。[v1 文档树设计](docs/unified-document-tree-plan.md) · [v1 验收记录](docs/evidence/unified-document-trees.json)
 
 ## 历史方案和验证入口
 

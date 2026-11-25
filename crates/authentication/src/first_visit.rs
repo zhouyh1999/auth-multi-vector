@@ -142,6 +142,9 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
             let bytes = std::fs::read(input.join(format!("{name}.bin")))?;
             let release: UnifiedRelease = e_decode(&bytes)?;
             release.check(&keys, policy)?;
+            if let Some(root) = release.joined_root() {
+                check_joined_material(input, root, book_rows(&release.source))?;
+            }
             anyhow::ensure!(
                 release.audit_pins() == std::fs::read(input.join(format!("{name}.pins")))?,
                 "unified publication identity"

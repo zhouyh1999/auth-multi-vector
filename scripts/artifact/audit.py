@@ -59,7 +59,11 @@ def audit(dataset, work, run, *, recorded_binary=None):
             cell = (code, idx, r['round'])
             require(cell in missing and r['query_id'] == q and r['verified'] and r['reference_parity'], 'request coverage')
             missing.remove(cell)
-            layout = [8,32,128] if code in (5,15,16) else [1,1,1]
+            method_pins = pins[m]
+            joint = code in (15,16) and method_pins[32:64] == method_pins[64:96]
+            if recorded_binary is None and code in (15,16):
+                require(joint, 'expected one signed codebook for both Block stages')
+            layout = [8,8,128] if joint else [8,32,128] if code in (5,15,16) else [1,1,1]
             require(r['layout'] == layout and r['stage_methods'] == [code]*3 and r['digest_fetches'] == 1, 'route')
             require(r['cache_policy'] == 'first_visit' and r['threads'] == ident['threads'] and
                     r['cpu_affinity'] == ident['cpu_affinity'] and r['owner_documents'] == ident['owner_documents'],
@@ -70,10 +74,16 @@ def audit(dataset, work, run, *, recorded_binary=None):
                     and d['tls'] == 'TLSv1.3' and not d['session_reused'] and d['origin_verified'] and d['receipt_checked']
                     and d['stage_manifests'] == (0 if unified else 3 if idx == 3 else 1) and d.get('layout_manifests',0) == int(unified) and d['source_manifests'] == 1, 'receipt')
             require(packets[f'{m}.{stage}.bin'] == (d['payload_bytes'], d['body_sha256']), 'publication bytes')
-            method_pins = pins[m]
             require(r['new_index_pin'] == method_pins[:32].hex() == native[q]['snapshot'] == ident['source'] and r['new_stage_pins'] ==
                     [method_pins[32+i*32:64+i*32].hex() if idx in (3,i) else '00'*32 for i in range(3)], 'fetched pins')
             bill = r['wire_parts']
+            if joint:
+                phase = r['server_phases']
+                require(phase['codebook_openings'] == phase['codebook_projections'] == int(idx != 2),
+                        'joined codebook proof coverage')
+                rerank_rows = r['real_rows'] if idx >= 2 else 0
+                require(bill['similarity_table_bytes'] == 4*32*(phase['codebook_rows']+rerank_rows),
+                        'joined codebook and rerank table sizes')
             if recorded_binary is None:
                 postings = idx == 3 and (code == 16 or (code == 5 and cluster_pin is not None))
                 expected_cluster = method_pins[128:].hex() if code == 16 else cluster_pin
@@ -99,7 +109,8 @@ def audit(dataset, work, run, *, recorded_binary=None):
                     require(r['execution_digest'] == native[q]['stage_digests'][idx], 'native stage matrix')
                 require(r['height'] == layout[idx] and answers.setdefault(idx, r['execution_digest']) == r['execution_digest'],
                         'authenticated matrix comparison')
-                require(bill['similarity_table_bytes'] == (0 if code in (0,10) else 4*32*r['real_rows']), 'table encoding')
+                if not joint:
+                    require(bill['similarity_table_bytes'] == (0 if code in (0,10) else 4*32*r['real_rows']), 'table encoding')
                 if code in (1,2,11):
                     proofs = 32 if code in (1,11) else 1
                     require(bill['ipa_argument_bytes'] == 544*proofs and bill['aggregated_claim_bytes'] == 32*proofs, 'IPA count')

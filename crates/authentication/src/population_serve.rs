@@ -18,6 +18,7 @@ pub struct PopulationService {
     pub(super) fixed: Vec<i16>,
     pub(super) owners: BTreeMap<(usize, u8), PopCatalog>,
     pub(super) books: Vec<EServer>,
+    pub(super) joined_book: Option<EServer>,
 }
 pub(super) fn pop_route(policy: u8, cached: bool) -> ([u8; 3], [usize; 3]) {
     debug_assert!(!cached);
@@ -223,9 +224,12 @@ impl PopulationService {
             }];
             let hs = policies
                 .iter()
+                .filter(|&&p| !joined_books(p))
                 .map(|&p| pop_route(p, false).1[i])
                 .collect::<Vec<_>>();
-            e_prepare(&mut book, &hs, [19; 32])?;
+            if !hs.is_empty() {
+                e_prepare(&mut book, &hs, [19; 32])?;
+            }
             books.push(book);
         }
         let layouts = policies
@@ -244,6 +248,21 @@ impl PopulationService {
                 ))
             })
             .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+        let mut roots = layouts.values().filter_map(UnifiedCatalog::joined_root);
+        let joined_book = if let Some(pin) = roots.next() {
+            anyhow::ensure!(
+                roots.all(|root| root == pin),
+                "inconsistent joined codebook roots"
+            );
+            Some(open_joined_codebook(
+                &root.with_file_name("bundles"),
+                pin,
+                &source,
+                &request,
+            )?)
+        } else {
+            None
+        };
         if policies.iter().all(|&p| unified(p)) {
             // Historical snapshots include the old indexes. New requests need only their
             // authenticated field digests for openings, plus the new layout trees.
@@ -259,6 +278,7 @@ impl PopulationService {
             fixed,
             owners,
             books,
+            joined_book,
         })
     }
 
@@ -286,9 +306,23 @@ impl PopulationService {
     pub(super) fn search(&self, q: &FixedQueryV3) -> anyhow::Result<FixedExecutionV3> {
         let coarse = &self.books[0].work.matrices[0].2;
         let fine = &self.books[1].work.matrices[0];
+        self.search_with_books(q, coarse, fine.2.clone())
+    }
+
+    pub(super) fn search_with_books(
+        &self,
+        q: &FixedQueryV3,
+        coarse: &[Similarity],
+        fine: Vec<Similarity>,
+    ) -> anyhow::Result<FixedExecutionV3> {
         let entries = &self.source.index.cluster_entries;
-        let tables =
-            FixedMetricTablesV3::from_complete_tables(coarse, fine.2.clone(), fine.1, q, entries)?;
+        let tables = FixedMetricTablesV3::from_complete_tables(
+            coarse,
+            fine,
+            book_rows(&self.source.trusted)[1],
+            q,
+            entries,
+        )?;
         Ok(replay_fixed_search_v3(
             &self.source.index,
             entries,

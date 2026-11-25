@@ -153,6 +153,7 @@ pub enum ProjectionStageV1 {
     Coarse = 0,
     Fine = 1,
     Reranking = 2,
+    Codebook = 3,
 }
 #[derive(Clone, Debug)]
 pub struct ProjectionContextV1 {

@@ -3,7 +3,7 @@ use bincode::Options;
 use curve25519_dalek::scalar::Scalar;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use gem_auth_scheme_v3::compact::{
-    DocumentVectorOpeningV3, SchemeDocumentOpeningV3, SchemeRetrievalVoV3, TokenBoundaryV3,
+    DocumentVectorOpeningV3, SchemeDocumentOpeningV3, SchemeRetrievalVoV3,
     backend_component_hash_v3, backend_document_leaf_v3, scheme_entries_digest_v3,
     validate_scheme_request_v3,
 };
@@ -69,6 +69,9 @@ mod measure_visit;
 #[path = "unified.rs"]
 mod unified;
 use unified::*;
+#[path = "joint_codebook.rs"]
+mod joint_codebook;
+use joint_codebook::*;
 pub use unified::{UNIFIED_METHODS, check_unified_fixture, prepare_unified};
 #[path = "regression.rs"]
 mod regression;

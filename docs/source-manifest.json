@@ -61,10 +61,10 @@
    "destination": "crates/authentication/src/compact.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/compact.rs",
    "source_sha256": "82a330544b299f1e35730931c47e696da501c3994e89d738da2334de49d673c0",
-   "delivered_sha256": "0a1586c3849fe7b76c9cc03959b0b4f3bba6288f4226052cdcf532a0b8560223",
+   "delivered_sha256": "03072d032cf7004caa723de8ab4b8df0affff65d71681cfc351f4403bd78fa68",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Introduced module boundaries and original shared types. Exposes first-contact publication, service, preparation and full-verifier regression. Registered offline cluster-postings preparation and the proof verifier. Exposes the four unified layout implementations and fixture verifier."
+   "change": "Introduced module boundaries and original shared types. Exposes first-contact publication, service, preparation and full-verifier regression. Registered offline cluster-postings preparation and the proof verifier. Exposes the four unified layout implementations and fixture verifier. Registers the combined codebook module."
   },
   {
    "destination": "crates/authentication/src/compact_numeric.rs",
@@ -115,10 +115,10 @@
    "destination": "crates/authentication/src/e2e.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/e2e.rs",
    "source_sha256": "fd174a6fd95ac445deb4e397cee74ed8f6aaa1536a2ef76440cb913707e7d691",
-   "delivered_sha256": "c7a00c214a938574004f666788f047f85ace9af3e60c3602f4b0bae346ea788e",
+   "delivered_sha256": "652021950b561f6a5a41ac08ae676866f876c27c5702c133f68f6fdc1577919e",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Kept the stage envelopes and signed material verification. The SharedQuery prover computes each aggregate commitment directly from its witness. Shares proof arithmetic between authenticated legacy openings and unified openings."
+   "change": "Kept the stage envelopes and signed material verification. The SharedQuery prover computes each aggregate commitment directly from its witness. Shares proof arithmetic between authenticated legacy openings and unified openings. Adds the combined codebook stage and checks the combined row budget."
   },
   {
    "destination": "crates/authentication/src/fair_endpoints.rs",
@@ -133,10 +133,10 @@
    "destination": "crates/authentication/src/first_visit.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/first_visit.rs",
    "source_sha256": "2226bf37b242cd9f93a8f93dfb3dceaf724a9c4e225ec313cab066c32d4a5e32",
-   "delivered_sha256": "5cc98257f51fa7fdef65b19c54b34a31cde249010c04e351051f9dac07588500",
+   "delivered_sha256": "9f20eb13fc1745a540823050e7ff063c2e441a95043f926211b247f427af4288",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Kept TLS 1.3 fresh fetch, manifest signatures and per-scope publication; trust and origin are supplied for this run. Pins the versioned cluster directory for complete block queries at the owner origin. Publishes and verifies signed unified layouts and their audit pins."
+   "change": "Kept TLS 1.3 fresh fetch, manifest signatures and per-scope publication; trust and origin are supplied for this run. Pins the versioned cluster directory for complete block queries at the owner origin. Publishes and verifies signed unified layouts and their audit pins. Validates the content-addressed joined material before publishing Block v2."
   },
   {
    "destination": "crates/authentication/src/full.rs",
@@ -187,10 +187,10 @@
    "destination": "crates/authentication/src/population_serve.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/population_serve.rs",
    "source_sha256": "6559cf0acc9bc3d99895771a41077dc78761699f36d2aad9c3167cc37761e735",
-   "delivered_sha256": "311e543918601a49772b5febb2f11f886334cdeb2f9701fc5b1c8bf52a0a0a3e",
+   "delivered_sha256": "67f9704b640dfaefd1e31f206d38e4c18b195736eb4a751fa35517d93ec1e3a0",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts. Serves selected cluster lists with a shared path, opens scored documents and itemizes the wire cost. Loads layout-specific document trees and their selective disclosure inputs. Replays full codebook scores for queries with or without selected graph entries."
+   "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts. Serves selected cluster lists with a shared path, opens scored documents and itemizes the wire cost. Loads layout-specific document trees and their selective disclosure inputs. Replays full codebook scores for queries with or without selected graph entries. Loads one shared Block codebook and replays search with verified tables."
   },
   {
    "destination": "crates/authentication/src/power_aggregation.rs",
@@ -880,10 +880,10 @@
    "destination": "crates/gem-matrix-proof/src/lib.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-matrix-proof/src/lib.rs",
    "source_sha256": "33cce0f852f5f964a4be2d02027da9ec744c9146f8cf8dc1252942f9ff661f6a",
-   "delivered_sha256": "33cce0f852f5f964a4be2d02027da9ec744c9146f8cf8dc1252942f9ff661f6a",
+   "delivered_sha256": "117721df9de1359f8b5afadc94ebd98a62be0d1cb393ca40831d9fa61c8ad5b8",
    "origin_kind": "experiment",
    "role": "gem-matrix-proof",
-   "change": "Copied verbatim."
+   "change": "Appends a dedicated projection transcript stage for the combined codebook."
   },
   {
    "destination": "crates/gem-matrix-proof/src/parallel_tests.rs",
@@ -49822,10 +49822,10 @@
    "destination": "scripts/artifact/audit.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "6911774345f0a5e4dcd551c5190db5b8860d6cab03a891a37cfd6b5bd950e4a2",
+   "delivered_sha256": "14bd640df6d7fd4da4c2ce3c1d536e2a107b5920463daec941859e19464ce303",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt."
+   "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt. Audits shared proof counts, authenticating material and table byte accounting."
   },
   {
    "destination": "scripts/artifact/common.py",
@@ -49840,10 +49840,10 @@
    "destination": "scripts/artifact/data.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "062d19ba1f9f95d95833786ea520c271a0187dfc3f996221fdf9e97b2244bb60",
+   "delivered_sha256": "b163973caf33f85cc07c92ce00749120c27994c8ef0913a194a4b75efa843d86",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix. Builds and republishes missing unified layout catalogs. Checks the signed directory header and the root-named postings file before reusing the postings layout."
+   "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix. Builds and republishes missing unified layout catalogs. Checks the signed directory header and the root-named postings file before reusing the postings layout. Detects separate-codebook checkpoints and recovers partially copied material."
   },
   {
    "destination": "scripts/artifact/report.py",
@@ -49894,10 +49894,10 @@
    "destination": "scripts/tests/test_preparation.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "feb68eeb240a2d30af3eab6ae19698e2aa02bd8b143afdf8d39177b754281616",
+   "delivered_sha256": "18b228cadbc59a617987918ae9d8b127d844087d5cf70d1c227a0c2a9462bbe1",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Exercises deterministic unified roots and recovery from a missing document tree. Checks empty full queries and recovery from missing postings files through all four layouts."
+   "change": "Created for this copy. Exercises deterministic unified roots and recovery from a missing document tree. Checks empty full queries and recovery from missing postings files through all four layouts. Covers reused v1 pins and missing or truncated shared codebooks."
   },
   {
    "destination": "tools/check_native.py",
@@ -50380,10 +50380,10 @@
    "destination": "README.md",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "96325ff5468874051bd82042ab40b7828b020a667c6cbc539a177e020505d3fc",
+   "delivered_sha256": "e3164ad576c9e1ad7ceca406336ba898579c499a480970a0eb498a0eb59ff008",
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
-   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names."
+   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names. Documents the v2 combined codebook, diagnostic scopes, migration and v1 archive."
   },
   {
    "destination": "config.toml",
@@ -50452,28 +50452,28 @@
    "destination": "crates/authentication/src/unified.rs",
    "source": "Auth-GEM unified document trees",
    "source_sha256": null,
-   "delivered_sha256": "94f6f83152644893d80e9072bc568714c4089359e064b9fda27f56b1f1f84c1f",
+   "delivered_sha256": "b1a828ab11ac4731d8c95531fe898daecca8be66e36936e3f70f28a910938386",
    "origin_kind": "new",
    "role": "authentication",
-   "change": "Signs layout manifests and builds method-specific binary document trees."
+   "change": "Signs layout manifests and builds method-specific binary document trees. Signs v2 with a common codebook pin for both logical stages."
   },
   {
    "destination": "crates/authentication/src/unified_query.rs",
    "source": "Auth-GEM unified document trees",
    "source_sha256": null,
-   "delivered_sha256": "28e988e195bdf8401fa9c08ddfa152cad9b2790fdd27c410c606fb79ec54d291",
+   "delivered_sha256": "cdf520e814ee7d04d4ca673068f584fc5380ce03f808ffe168137357a51bc9ed",
    "origin_kind": "new",
    "role": "authentication",
-   "change": "Generates and verifies selectively opened unified responses in all four query scopes. Uses both verified codebook score tables to replay full queries, including those with no selected graph entry."
+   "change": "Generates and verifies selectively opened unified responses in all four query scopes. Uses both verified codebook score tables to replay full queries, including those with no selected graph entry. Proves and verifies a single ordered codebook for both Block layouts."
   },
   {
    "destination": "crates/authentication/src/unified_regression.rs",
    "source": "Auth-GEM unified document trees",
    "source_sha256": null,
-   "delivered_sha256": "9581d85d3b6535e18aabc6b916168d85851330d43aad4f0139b2522973edaeff",
+   "delivered_sha256": "2a5212494fdaca247bafe0929b37b356a68486873f1471645c64115db98a93ce",
    "origin_kind": "new",
    "role": "verification",
-   "change": "Tests rejection of invalid responses and verifies honest controls for all four layouts."
+   "change": "Tests rejection of invalid responses and verifies honest controls for all four layouts. Exercises both halves of the joined proof, stage binding and protocol version."
   },
   {
    "destination": "docs/unified-document-tree-plan.md",
@@ -50492,6 +50492,15 @@
    "origin_kind": "new",
    "role": "verification",
    "change": "Records release identity, roots, independent native parity, regression checks and full-index smoke results."
+  },
+  {
+   "destination": "crates/authentication/src/joint_codebook.rs",
+   "source": "Auth-GEM combined Block codebook",
+   "source_sha256": null,
+   "delivered_sha256": "7fb327e3dcb7bee98b62afddee5024fb2d251b2e446cd5fc760b9f4253c953ec",
+   "origin_kind": "new",
+   "role": "authentication",
+   "change": "Builds signed ordered material, checks stored commitments and partitions score rows at the signed boundary."
   }
  ],
  "source_updates": [

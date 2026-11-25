@@ -131,6 +131,7 @@ pub(super) fn e_stage(stage: u8) -> anyhow::Result<(String, ProjectionStageV1)> 
         0 => ("coarse".into(), ProjectionStageV1::Coarse),
         1 => ("fine".into(), ProjectionStageV1::Fine),
         2 => ("rerank".into(), ProjectionStageV1::Reranking),
+        CODEBOOK_STAGE => ("codebook".into(), ProjectionStageV1::Codebook),
         _ => anyhow::bail!("stage"),
     })
 }
@@ -640,7 +641,14 @@ pub(super) fn verify_arithmetic(
     );
     for (a, &(id, n)) in material.iter().zip(&r.ids) {
         anyhow::ensure!(
-            a.id == id && a.rows == n && n > 0 && n <= 1_000_000,
+            a.id == id
+                && a.rows == n
+                && n > 0
+                && n <= if r.stage == CODEBOOK_STAGE {
+                    2_000_000
+                } else {
+                    1_000_000
+                },
             "ID/true length"
         );
         let size = n
@@ -724,16 +732,6 @@ pub(super) fn verify_arithmetic(
         phases["raw_conversion_recompute_ms"] = serde_json::json!(db_ms(t));
         matrices
     } else {
-        let boundaries = r
-            .ids
-            .iter()
-            .map(|&(id, n)| {
-                Ok(TokenBoundaryV3 {
-                    doc_id: id,
-                    token_count: u16::try_from(n)?,
-                })
-            })
-            .collect::<anyhow::Result<Vec<_>>>();
         // Codebooks can exceed u16 row counts in endpoint studies; unpack directly.
         let rows = r.ids.iter().try_fold(0usize, |a, (_, n)| {
             a.checked_add(*n)
@@ -756,7 +754,6 @@ pub(super) fn verify_arithmetic(
                 (id, n, y)
             })
             .collect();
-        let _ = boundaries;
         let (name, stage) = e_stage(r.stage)?;
         let w = FairWork {
             name,

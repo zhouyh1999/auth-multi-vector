@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 
 from .common import CONFIG, UNIFIED_METHODS, check_files, digest, execute, read, require, within, write
 
@@ -78,6 +79,10 @@ def has_layout_catalog(bundles, method):
     expected = 160 if method == 'block_postings' else 128
     if len(roots) != expected or not (bundles / f'document-{roots[96:128].hex()}.tree').is_file():
         return False
+    if method in ('block_base', 'block_postings'):
+        joint = roots[32:64]
+        if joint != roots[64:96] or not (bundles / f'codebook-{joint.hex()}.bin').is_file():
+            return False
     if method != 'block_postings':
         return True
     posting_root = roots[128:160]
@@ -95,8 +100,14 @@ def has_layout_catalog(bundles, method):
 def publish_bundles(work, *, reuse_catalog=False):
     bundles = work / 'bundles'
     bundles.mkdir(exist_ok=True)
-    if not reuse_catalog or not all(has_layout_catalog(bundles, name) for name in UNIFIED_METHODS):
-        execute('bundle-owner', work, bundles)
+    if reuse_catalog and all(has_layout_catalog(bundles, name) for name in UNIFIED_METHODS):
+        try:
+            execute('first-visit', 'publish', bundles, work / 'public')
+            return
+        except subprocess.CalledProcessError:
+            # A partially copied release can have all filenames but fail its signature or material digest.
+            pass
+    execute('bundle-owner', work, bundles)
     execute('first-visit', 'publish', bundles, work / 'public')
 
 

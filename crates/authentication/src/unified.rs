@@ -28,8 +28,15 @@ pub(super) fn arithmetic(policy: u8) -> u8 {
         p => p,
     }
 }
+pub(super) fn joined_books(policy: u8) -> bool {
+    matches!(policy, BLOCK_LAYOUT | POSTINGS_LAYOUT)
+}
 fn layout_heights(policy: u8) -> [usize; 3] {
-    pop_route(arithmetic(policy), false).1
+    if joined_books(policy) {
+        [CODEBOOK_HEIGHT, CODEBOOK_HEIGHT, POP_HEIGHT]
+    } else {
+        pop_route(arithmetic(policy), false).1
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -41,6 +48,7 @@ pub(super) struct LayoutManifest {
     heights: [usize; 3],
     profile: String,
     generator: String,
+    // Logical coarse and fine pins. In Block v2 both stages open the same material.
     books: [Hash; 2],
     root: Hash,
     postings: Option<Hash>,
@@ -60,6 +68,9 @@ pub(super) struct UnifiedRelease {
     signature: Vec<u8>,
 }
 impl UnifiedRelease {
+    pub(super) fn joined_root(&self) -> Option<Hash> {
+        joined_books(self.manifest.policy).then_some(self.manifest.books[0])
+    }
     pub(super) fn audit_pins(&self) -> Vec<u8> {
         let mut pins = self.manifest.source.to_vec();
         pins.extend_from_slice(self.manifest.pins().as_flattened());
@@ -74,7 +85,8 @@ impl UnifiedRelease {
         ensure!(
             unified(policy)
                 && self.source.owner_public_key == keys[0]
-                && m.version == 1
+                && m.version == if joined_books(policy) { 2 } else { 1 }
+                && (!joined_books(policy) || m.books[0] == m.books[1])
                 && m.policy == policy
                 && m.source == self.source.expected_manifest_digest
                 && m.document_count == self.source.signed.manifest.source().document_count
@@ -173,6 +185,7 @@ pub fn prepare_unified(
     );
     drop(old);
     let keys = [trusted.owner_public_key, key.verifying_key().to_bytes()];
+    let joined_root = publish_joined_codebook(source, out, keys[1])?;
     for (policy, name) in UNIFIED_METHODS {
         let alg = arithmetic(policy);
         let old_name = visit_method(alg)?;
@@ -187,7 +200,7 @@ pub fn prepare_unified(
                 m.source == trusted.expected_manifest_digest
                     && m.stage as usize == i
                     && m.dimension == 128
-                    && m.h == heights[i]
+                    && m.h == pop_route(alg, false).1[i]
                     && m.representation == e_repr(alg)
                     && m.leaf_count == if i == 2 { base.document_count } else { 1 }
             );
@@ -223,14 +236,18 @@ pub fn prepare_unified(
             None
         };
         let manifest = LayoutManifest {
-            version: 1,
+            version: if joined_books(policy) { 2 } else { 1 },
             policy,
             source: trusted.expected_manifest_digest,
             document_count: base.document_count,
             heights,
             profile: numeric::PROFILE_ID.to_owned(),
             generator: gem_matrix_proof::GENERATOR_ID_V1.to_owned(),
-            books: [stages[0].manifest.root, stages[1].manifest.root],
+            books: if joined_books(policy) {
+                [joined_root; 2]
+            } else {
+                [stages[0].manifest.root, stages[1].manifest.root]
+            },
             root,
             postings,
         };
@@ -257,6 +274,9 @@ pub(super) struct UnifiedCatalog {
     tree: DocumentTreeV3,
 }
 impl UnifiedCatalog {
+    pub(super) fn joined_root(&self) -> Option<Hash> {
+        self.release.joined_root()
+    }
     pub(super) fn open(
         dir: &Path,
         policy: u8,
