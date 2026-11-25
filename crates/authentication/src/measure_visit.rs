@@ -17,6 +17,7 @@ impl PopulationService {
         ids: &[u32],
     ) -> anyhow::Result<[Hash; 3]> {
         let q = FixedQueryV3::new(query.clone())?;
+        let dimension = usize::from(query.dimension);
         let mut answer = [[0; 32]; 3];
         for (i, coords) in [&self.source.coarse_fixed, &self.source.fine_fixed]
             .into_iter()
@@ -24,7 +25,7 @@ impl PopulationService {
         {
             let matrices: CandidateMatricesV3 = vec![(
                 0,
-                coords.len() / 128,
+                coords.len() / dimension,
                 fixed_similarity_table_v3(&q, coords)?,
             )];
             answer[i] = hash(b"four-method.stage-verified-matrices.v1", &matrices)?;
@@ -36,8 +37,8 @@ impl PopulationService {
         let docs = bounds
             .iter()
             .map(|&(id, n)| {
-                let first = self.offsets[id as usize] as usize * 128;
-                self.fixed[first..first + 128 * n].to_vec()
+                let first = self.offsets[id as usize] as usize * dimension;
+                self.fixed[first..first + dimension * n].to_vec()
             })
             .collect::<Vec<_>>();
         answer[2] = hash(

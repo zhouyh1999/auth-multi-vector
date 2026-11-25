@@ -66,7 +66,7 @@ pub fn backend_document_leaf_v3(backend: SchemeBackendV3, hashes: &[Hash; 5]) ->
 pub fn scheme_entries_digest_v3(entries: &[Option<u32>]) -> Result<Hash> {
     hash(ENTRIES_DOMAIN, &entries)
 }
-pub fn validate_trusted_scheme_snapshot_v3(t: &TrustedSchemeSnapshotV3) -> Result<()> {
+pub(crate) fn validate_signatures(t: &TrustedSchemeSnapshotV3) -> Result<()> {
     let m = &t.signed.manifest;
     let digest = scheme_manifest_digest_v3(m)?;
     if digest != t.expected_manifest_digest {
@@ -84,6 +84,11 @@ pub fn validate_trusted_scheme_snapshot_v3(t: &TrustedSchemeSnapshotV3) -> Resul
         expected_manifest_digest: manifest_digest_v3(m.source())?,
         signed: m.source.clone(),
     })?;
+    Ok(())
+}
+pub fn validate_trusted_scheme_snapshot_v3(t: &TrustedSchemeSnapshotV3) -> Result<()> {
+    validate_signatures(t)?;
+    let m = &t.signed.manifest;
     m.numeric_profile.validate()?;
     if m.authentication_schema != SCHEME_AUTH_SCHEMA_V3
         || m.document_rows != m.source().max_doc_tokens

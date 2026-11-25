@@ -10,7 +10,7 @@ use gem_core::{
 use gem_search::{GraphBuildParamsV3, SearchIndexV3};
 use half::f16;
 use rand::{Rng, SeedableRng};
-fn raw_fixture(seed: u64) -> (PreparedRawSnapshotV3, QueryV3) {
+pub(super) fn raw_fixture(seed: u64) -> (PreparedRawSnapshotV3, QueryV3) {
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
     let n = rng.gen_range(3..18);
     let fine: Vec<f32> = (0..8 * 4)

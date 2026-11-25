@@ -11,6 +11,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("state", type=Path)
     parser.add_argument("public", type=Path)
+    parser.add_argument('--dataset', choices=('sample','lotte','msmarco128','msmarco1024'), default='lotte')
     parser.add_argument("--bind", default="127.0.0.1")
     parser.add_argument("--peer", default="127.0.0.1")
     args = parser.parse_args()
@@ -32,12 +33,13 @@ def main():
     token=ROOT/'auth-token'
     if not token.exists():token.write_text(secrets.token_hex(32)+'\n')
     expected='Bearer '+token.read_text().strip()
-    payload={f'/lotte-pooled-dev/{m}/{s}':(args.public/f'{m}.{s}.bin').read_bytes() for m in METHODS for s in SCOPES}
-    for method in UNIFIED_METHODS:
+    route = args.dataset if args.dataset.startswith('msmarco') else 'lotte-pooled-dev'
+    payload = {}
+    for method in (*METHODS, *UNIFIED_METHODS):
         for scope in SCOPES:
             file = args.public / f'{method}.{scope}.bin'
             if file.is_file():
-                payload[f'/lotte-pooled-dev/{method}/{scope}'] = file.read_bytes()
+                payload[f'/{route}/{method}/{scope}'] = file.read_bytes()
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version=ctx.maximum_version=ssl.TLSVersion.TLSv1_3
     ctx.num_tickets=0
@@ -78,7 +80,7 @@ def main():
     port=int(json.loads(config.read_text())['address'].rsplit(':',1)[1]) if config.exists() else 0
     with (ROOT/'origin-receipts.jsonl').open('a',buffering=1) as receipts, Server((ip,port),Handler) as server:
         tmp=config.with_suffix('.tmp')
-        tmp.write_text(json.dumps(dict(address=f'{ip}:{server.server_port}',tls_name=CERT_NAME,origin=ip,client=peer))+'\n')
+        tmp.write_text(json.dumps(dict(address=f'{ip}:{server.server_port}',tls_name=CERT_NAME,origin=ip,client=peer,dataset_route=route))+'\n')
         tmp.replace(config)
         (ROOT/'origin.pid').write_text(str(os.getpid())+'\n')
         server.timeout=2

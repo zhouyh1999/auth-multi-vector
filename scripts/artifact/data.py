@@ -18,6 +18,15 @@ def catalog(dataset):
 
 
 def validate(dataset, work):
+    if dataset in ('msmarco128','msmarco1024'):
+        files = read(work / 'input-bindings.json')
+        require(files == read(work / 'inputs/input-bindings.json'), 'input manifests disagree')
+        check_files(work / 'inputs', files)
+        if (work / 'release-files.json').exists():
+            release = read(work / 'release-files.json')
+            check_files(work, release)
+            validate_msmarco_catalog(work, release)
+        return
     source, files = catalog(dataset)
     check_files(work if dataset == 'lotte' else source, files)
 
@@ -113,6 +122,21 @@ def publish_bundles(work, *, reuse_catalog=False):
 
 def prepare(dataset, work):
     validate(dataset, work)
+    if dataset in ('msmarco128','msmarco1024'):
+        if (work / 'release-files.json').is_file():
+            require(all(has_layout_catalog(work / 'bundles', m) for m in UNIFIED_METHODS), 'incomplete MS MARCO release')
+            return
+        execute('gem-prepare', work)
+        for src,dst in [('server/offline.compact','offline.compact'), ('client/trusted.json','trusted.json')]:
+            target = work / 'inputs' / dst
+            tmp = target.with_suffix('.installing')
+            shutil.copyfile(work / 'snapshots/compact' / src, tmp)
+            tmp.replace(target)
+        for layout in ('block','row'):
+            execute('population-owner', work, layout)
+        publish_bundles(work, reuse_catalog=True)
+        seal_msmarco(work)
+        return
     if dataset == 'sample':
         sample_inputs(work)
     publish_bundles(work)
@@ -130,7 +154,51 @@ def prepare(dataset, work):
         shutil.copyfile(fixture / 'native-reference.jsonl', work / 'native-reference.jsonl')
 
 
-def reference(dataset, work):
+def seal_msmarco(work):
+    require(all(has_layout_catalog(work / 'bundles', m) for m in UNIFIED_METHODS), 'incomplete layout')
+    outputs = [work / 'inputs/offline.compact', work / 'inputs/trusted.json']
+    for name in ('native-material','bundles','public'):
+        outputs.extend(p for p in (work/name).rglob('*') if p.is_file())
+    catalog = {str(p.relative_to(work)): {'size': p.stat().st_size, 'sha256': digest(p)} for p in sorted(outputs)}
+    validate_msmarco_catalog(work, catalog)
+    write(work / 'release-files.json', catalog)
+
+
+def validate_msmarco_catalog(work, catalog):
+    import numpy as np
+    config = read(work/'inputs/runner.json')
+    dim = config['dimension']
+    offsets = np.fromfile(work/'inputs/token-offsets.u64', dtype='<u8')
+    lengths = np.diff(offsets)
+    require(len(lengths) == config['documents'] and offsets[-1] == config['tokens'], 'release document coverage')
+    for shard in config['shards']:
+        start, end = shard['doc_start'], shard['doc_end']
+        rows = int(offsets[end] - offsets[start])
+        blocks = int(((lengths[start:end]+127)//128).sum())
+        folder = f'native-material/{start:07}'
+        sizes = {'points-1.bin': 32*rows, 'points-128.bin': 32*blocks, 'fixed-i16.bin': 2*dim*rows}
+        sizes.update({f'leaves-{layout}.bin': 32*(end-start) for layout in ('1','128','raw')})
+        receipts = {}
+        for marker in ('row.done','block.done'):
+            require(f'{folder}/{marker}' in catalog, 'missing shard receipt')
+            receipts.update(read(work/folder/marker)['files'])
+        require(sizes.keys() == receipts.keys(), f'shard coverage {start}')
+        for name, size in sizes.items():
+            require(catalog[f'{folder}/{name}'] == {'size':size, 'sha256':receipts[name]}, f'shard material {start}/{name}')
+    pins = [(work/'bundles'/f'{name}.pins').read_bytes() for name in UNIFIED_METHODS]
+    source = bytes(read(work/'inputs/trusted.json')['expected_manifest_digest'])
+    require(all(p[:32] == source for p in pins) and len({p[96:128] for p in pins}) == 4
+            and pins[2][32:96] == pins[3][32:96], 'source identity or shared Block codebook')
+    for root in (pins[1][32:64], pins[1][64:96]):
+        require(f'bundles/book-rows-{root.hex()}.bin' in catalog, 'missing VIDA codebook commitments')
+
+
+def reference(dataset, work, plan=None):
+    if dataset in ('msmarco128','msmarco1024'):
+        from .run import plan_for
+        ids = plan_for(dataset, plan or 'unified-smoke')['ids']
+        execute('gem-reference', work, '--ids', ','.join(map(str,ids)))
+        return
     execute('gem-reference', work, *(['--compare-frozen'] if dataset == 'lotte' else []))
     if dataset == 'sample':
         row = read(work / 'native-reference.jsonl')

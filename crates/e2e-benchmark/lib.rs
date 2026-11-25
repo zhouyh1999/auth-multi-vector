@@ -8,6 +8,86 @@ pub struct Envelope {
     pub prepared: gem_auth_scheme_multi::compact::PreparedSchemeSnapshotV3,
 }
 
+pub fn material_owner_key(
+    work: &std::path::Path,
+    trusted: &gem_auth_scheme_multi::compact::TrustedSchemeSnapshotV3,
+) -> anyhow::Result<ed25519_dalek::SigningKey> {
+    if gem_auth_scheme_original::compact::is_population_source(&trusted.signed.manifest) {
+        let key = offline::owner_key(work)?;
+        anyhow::ensure!(key.verifying_key().to_bytes() == trusted.owner_public_key);
+        Ok(key)
+    } else {
+        Ok(ed25519_dalek::SigningKey::from_bytes(&[19; 32]))
+    }
+}
+
+/// Wire query IDs are the positions in the common, original-ID-aligned query order.
+pub fn corpus_queries(
+    input: &std::path::Path,
+    cfg: &offline::PublishedConfig,
+    base: &gem_auth_v3::ManifestV3,
+) -> anyhow::Result<Vec<gem_core::QueryV3>> {
+    use anyhow::ensure;
+    ensure!(cfg.dimension == base.dimension);
+    if cfg.dataset != "msmarco1024" {
+        return Ok(gem_search::import_queries(
+            input.join("queries.npy"),
+            base.dimension,
+            base.query_tokens,
+            base.params.clone(),
+        )?);
+    }
+    let (header, bits) = gem_core::read_npy_f16_bits(input.join("queries.npy"))?;
+    let (_, offsets) = gem_core::read_npy_i64(input.join("query-offsets.npy"))?;
+    let rows: Vec<(u64, usize, u16)> =
+        serde_json::from_reader(std::fs::File::open(input.join("query-rows.json"))?)?;
+    let dim = usize::from(base.dimension);
+    ensure!(
+        rows.len() == cfg.queries
+            && offsets.len() == rows.len() + 1
+            && offsets[0] == 0
+            && header.shape
+                == [
+                    u64::try_from(*offsets.last().unwrap())?,
+                    u64::from(base.dimension)
+                ]
+            && rows
+                .iter()
+                .map(|r| r.1)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == rows.len()
+    );
+    rows.iter()
+        .enumerate()
+        .map(|(id, &(_, row, n))| {
+            ensure!(
+                row < rows.len()
+                    && (1..=base.query_tokens).contains(&n)
+                    && offsets[row + 1].checked_sub(offsets[row]) == Some(i64::from(n))
+            );
+            let begin = usize::try_from(offsets[row])?
+                .checked_mul(dim)
+                .ok_or_else(|| anyhow::anyhow!("query offset"))?;
+            let end = begin
+                .checked_add(usize::from(n) * dim)
+                .ok_or_else(|| anyhow::anyhow!("query extent"))?;
+            let chunk = bits
+                .get(begin..end)
+                .ok_or_else(|| anyhow::anyhow!("query extent"))?;
+            let query = gem_core::QueryV3 {
+                query_id: id as u64,
+                dimension: base.dimension,
+                token_count: n,
+                coordinates: gem_auth_v3::decode_fp16_v3(chunk)?,
+                params: base.params.clone(),
+            };
+            query.validate(base.dimension)?;
+            Ok(query)
+        })
+        .collect()
+}
+
 /// The standalone executables share the same write boundary as the Python runner.
 /// Resolve before creating any output. The workspace root is the launch directory.
 pub fn workspace_output(path: &std::path::Path) -> anyhow::Result<()> {

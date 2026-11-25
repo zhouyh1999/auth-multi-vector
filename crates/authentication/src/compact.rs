@@ -4,13 +4,13 @@ use curve25519_dalek::scalar::Scalar;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use gem_auth_scheme_v3::compact::{
     DocumentVectorOpeningV3, SchemeDocumentOpeningV3, SchemeRetrievalVoV3,
-    backend_component_hash_v3, backend_document_leaf_v3, scheme_entries_digest_v3,
-    validate_scheme_request_v3,
+    backend_component_hash_v3, backend_document_leaf_v3, is_population_source,
+    scheme_entries_digest_v3, validate_population_request as validate_scheme_request_v3,
 };
 pub use gem_auth_scheme_v3::compact::{
     PreparedSchemeSnapshotV3, SchemeBackendV3, SchemePublicPayloadV3, SchemeRequestV3,
     TrustedSchemeSnapshotV3, authenticate_scheme_public_data_v3, numeric,
-    validate_trusted_scheme_snapshot_v3,
+    validate_population_source as validate_trusted_scheme_snapshot_v3,
 };
 use gem_auth_v3::{ComponentOpening, MetadataV3, verify_document_multiproof_v3};
 use gem_core::{GemError, Hash, Result, hash_serialized as hash};
@@ -76,6 +76,9 @@ pub use unified::{UNIFIED_METHODS, check_unified_fixture, prepare_unified};
 #[path = "regression.rs"]
 mod regression;
 pub use first_visit::{VisitClient, publish_visit_bundles};
-pub use population_owner::{PopulationShard, population_prepare_shard, population_sign_owner};
+pub use population_owner::{
+    PopulationBasis, PopulationShard, population_prepare_bound_shard, population_prepare_shard,
+    population_sign_owner, population_sign_owner_with_key,
+};
 pub use population_serve::PopulationService;
 pub use regression::check_full_fixture;

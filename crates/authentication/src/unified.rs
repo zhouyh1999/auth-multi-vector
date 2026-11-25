@@ -85,6 +85,7 @@ impl UnifiedRelease {
         ensure!(
             unified(policy)
                 && self.source.owner_public_key == keys[0]
+                && (!is_population_source(&self.source.signed.manifest) || keys[1] == keys[0])
                 && m.version == if joined_books(policy) { 2 } else { 1 }
                 && (!joined_books(policy) || m.books[0] == m.books[1])
                 && m.policy == policy
@@ -199,7 +200,7 @@ pub fn prepare_unified(
             ensure!(
                 m.source == trusted.expected_manifest_digest
                     && m.stage as usize == i
-                    && m.dimension == 128
+                    && m.dimension == usize::from(base.dimension)
                     && m.h == pop_route(alg, false).1[i]
                     && m.representation == e_repr(alg)
                     && m.leaf_count == if i == 2 { base.document_count } else { 1 }

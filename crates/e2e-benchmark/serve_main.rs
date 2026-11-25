@@ -89,11 +89,18 @@ fn main() -> Result<()> {
         wireplan["caches"] == json!(["first_visit"])
             && wireplan["digest_requests_per_measurement"] == 1
     );
+    let cfg = offline::config(&root)?;
+    let ms = offline::is_msmarco(&cfg.dataset);
+    let smoke: &[usize] = if ms { &[0, 218, 1731] } else { &[0, 2857] };
+    if ms {
+        ensure!(new_layout && plan.stages == [3] && plan.warmups == 0 && plan.repeats == 1);
+    }
     match plan.label.strip_prefix("unified-").unwrap_or(&plan.label) {
         "full" => ensure!(
-            unique == (0..2931).collect::<BTreeSet<_>>() && plan.warmups == 2 && plan.repeats == 5
+            unique == (0..cfg.queries).collect::<BTreeSet<_>>()
+                && (ms || (plan.warmups == 2 && plan.repeats == 5))
         ),
-        "smoke" => ensure!(plan.ids == [0, 2857] && plan.warmups == 0 && plan.repeats == 1),
+        "smoke" => ensure!(plan.ids == smoke && plan.warmups == 0 && plan.repeats == 1),
         "sample" => ensure!(plan.ids == [0] && plan.warmups == 0 && plan.repeats == 1),
         "prefix512" => ensure!(
             plan.ids.len() == 512 && plan.stages == [3] && plan.warmups == 0 && plan.repeats == 1
@@ -113,18 +120,37 @@ fn main() -> Result<()> {
     ensure!(s.version == 1 && s.input_binding == sha256_file(input.join("input-bindings.json"))?);
     let trusted: scheme::TrustedSchemeSnapshotV3 =
         serde_json::from_slice(&fs::read(input.join("trusted.json"))?)?;
-    let queries = gem_search::import_queries(
-        input.join("queries.npy"),
-        128,
-        32,
-        trusted.signed.manifest.source().params.clone(),
-    )?;
+    ensure!(s.prepared.trusted == trusted && s.corpus.dataset == cfg.dataset);
+    let queries =
+        gem_lotte_auth_pilot::corpus_queries(&input, &s.corpus, trusted.signed.manifest.source())?;
+    let mapping: Vec<(u64, usize, u16)> = if ms {
+        serde_json::from_reader(fs::File::open(input.join("query-rows.json"))?)?
+    } else {
+        vec![]
+    };
     ensure!(
         unique.iter().all(|&id| id < queries.len())
             && queries.len() == s.corpus.queries
             && trusted.signed.manifest.source().document_count as usize == s.corpus.documents
     );
-    if !matches!(plan.label.as_str(), "sample" | "unified-sample") {
+    if ms {
+        let (dim, tokens) = if cfg.dataset == "msmarco128" {
+            (128, 67_162_608)
+        } else {
+            (1024, 82_870_265)
+        };
+        ensure!(
+            s.corpus.documents == 1_000_000
+                && s.corpus.tokens == tokens
+                && cfg.dimension == dim
+                && mapping.len() == 6980
+                && queries.len() == 6980
+                && queries[0].params == offline::params()
+                && unique
+                    .iter()
+                    .all(|&id| mapping[id].2 == queries[id].token_count)
+        );
+    } else if !matches!(plan.label.as_str(), "sample" | "unified-sample") {
         ensure!(
             s.corpus.documents == 2_428_854
                 && queries.len() == 2931
@@ -222,6 +248,12 @@ fn main() -> Result<()> {
         let stage_candidates = service.standalone_candidates(&queries[id])?;
         ensure!(reference["candidates"] == stage_candidates.len());
         let expected = service.reference_stage_hashes(&queries[id], &stage_candidates)?;
+        if ms {
+            ensure!(
+                reference["stage_digests"] == json!(expected.map(hex::encode)),
+                "native stage matrices"
+            );
+        }
         for round in 0..plan.warmups + plan.repeats {
             let mut order = options.clone();
             order.shuffle(&mut rng);
@@ -255,6 +287,10 @@ fn main() -> Result<()> {
                         && row["reference_parity"] == true
                         && row["query_id"] == id
                 );
+                if ms {
+                    row["original_query_id"] = mapping[id].0.into();
+                    row["query_tokens"] = queries[id].token_count.into();
+                }
                 row["cpu_affinity"] = affinity.clone().into();
                 row["round"] = round.into();
                 row["warmup"] = (round < plan.warmups).into();

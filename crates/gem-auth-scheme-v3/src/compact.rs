@@ -3,8 +3,11 @@
 mod attacks;
 #[path = "compact_numeric.rs"]
 pub mod numeric;
+#[path = "population_source.rs"]
+mod population_source;
 #[path = "protocol.rs"]
 mod protocol;
+pub use population_source::*;
 #[path = "snapshot.rs"]
 mod snapshot;
 #[path = "compact_types.rs"]

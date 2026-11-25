@@ -211,7 +211,32 @@ pub fn u64s(path: &Path) -> Result<Vec<u64>> {
         .map(|v| u64::from_le_bytes(v.try_into().unwrap()))
         .collect())
 }
+pub fn is_msmarco(name: &str) -> bool {
+    matches!(name, "msmarco128" | "msmarco1024")
+}
+
 pub fn import_index(run: &Path) -> Result<()> {
+    let cfg = config(run)?;
+    if is_msmarco(&cfg.dataset) {
+        let idx = index(run)?;
+        let offsets = u64s(&run.join("inputs/token-offsets.u64"))?;
+        ensure!(
+            idx.dimension == cfg.dimension
+                && idx.max_doc_tokens == cfg.max_doc_tokens
+                && idx.documents.len() == cfg.documents
+                && offsets.len() == cfg.documents + 1
+                && offsets.first() == Some(&0)
+                && offsets.last() == Some(&cfg.tokens)
+        );
+        for (doc, ends) in idx.documents.iter().zip(offsets.windows(2)) {
+            ensure!(
+                ends[1].checked_sub(ends[0]) == Some(u64::from(doc.token_count)),
+                "raw/index length at {}",
+                doc.doc_id
+            );
+        }
+        return Ok(());
+    }
     let output = run.join("imported/index.offline");
     if output.exists() {
         let index: SearchIndexV3 = load_offline(&output)?;
@@ -284,8 +309,14 @@ pub fn import_index(run: &Path) -> Result<()> {
         },
         dimension: cfg.dimension,
         max_doc_tokens: cfg.max_doc_tokens,
-        fine_centroids: import_fine_centroids(p.join(cfg.fine.file_name().context("fine filename")?), cfg.dimension)?,
-        coarse_centroids: import_coarse_centroids(p.join(cfg.coarse.file_name().context("coarse filename")?), cfg.dimension)?,
+        fine_centroids: import_fine_centroids(
+            p.join(cfg.fine.file_name().context("fine filename")?),
+            cfg.dimension,
+        )?,
+        coarse_centroids: import_coarse_centroids(
+            p.join(cfg.coarse.file_name().context("coarse filename")?),
+            cfg.dimension,
+        )?,
         fine_to_coarse: Vec::new(),
         cluster_entries: u32s(&p.join("entries.u32"))?
             .into_iter()
@@ -315,7 +346,11 @@ pub fn import_index(run: &Path) -> Result<()> {
     Ok(())
 }
 pub fn index(run: &Path) -> Result<SearchIndexV3> {
-    let i: SearchIndexV3 = load_offline(&run.join("imported/index.offline"))?;
+    let i: SearchIndexV3 = if is_msmarco(&config(run)?.dataset) {
+        load_legacy_offline_frame(&run.join("inputs/index.v3"), &gem_core::INDEX_MAGIC_V3, 2)?
+    } else {
+        load_offline(&run.join("imported/index.offline"))?
+    };
     i.validate()?;
     Ok(i)
 }
@@ -572,7 +607,7 @@ pub fn prepare_raw(run: &Path) -> Result<()> {
     )?;
     phases.mark("mht_build")?;
     let source_ids = (0..cfg.documents as u64).collect::<Vec<_>>();
-    let raw_digest = hash_serialized(b"gem.auth.v3.raw-provenance.1", &raw_bits)?;
+    let raw_digest = raw_documents_digest_v3(&raw_bits)?;
     let source_ids_digest = hash_serialized(b"gem.auth.v3.source-ids.1", &source_ids)?;
     let manifest = ManifestV3 {
         authentication_schema: AUTH_SCHEMA_V3,
@@ -586,7 +621,7 @@ pub fn prepare_raw(run: &Path) -> Result<()> {
         token_count: cfg.tokens,
         dimension: cfg.dimension,
         max_doc_tokens: cfg.max_doc_tokens,
-        query_tokens: 32,
+        query_tokens: if cfg.dataset == "msmarco1024" { 39 } else { 32 },
         params: if cfg.dataset == "sample" {
             SearchParamsV3 {
                 k: 3,
@@ -674,9 +709,82 @@ pub fn load_raw(run: &Path) -> Result<PreparedRawSnapshotV3> {
         pinned == envelope.prepared.trusted,
         "pinned raw manifest changed"
     );
-    envelope.prepared.raw_bits = DiskCorpus::new(envelope.corpus, &run.join("inputs"))?.load_all()?;
+    envelope.prepared.raw_bits =
+        DiskCorpus::new(envelope.corpus, &run.join("inputs"))?.load_all()?;
     Ok(envelope.prepared)
 }
+/// Publish the source used by the four population layouts. Their signed row/block
+/// catalogs replace the legacy scheme's single whole-codebook IPA commitments.
+pub fn prepare_population_source(run: &Path) -> Result<()> {
+    let raw: OfflineRaw = load_offline(&run.join("snapshots/raw/server/offline.raw"))?;
+    let pinned: TrustedSnapshotV3 =
+        serde_json::from_reader(File::open(run.join("snapshots/raw/client/trusted.json"))?)?;
+    let cfg = raw.corpus;
+    let binding = raw.input_binding;
+    let raw = raw.prepared;
+    let key = owner_key(run)?;
+    ensure!(
+        is_msmarco(&cfg.dataset)
+            && binding == sha256_file(run.join("input-bindings.json"))?
+            && raw.trusted == pinned
+            && key.verifying_key().to_bytes() == pinned.owner_public_key
+            && raw.raw_bits.is_empty()
+            && raw.tree.root()? == pinned.signed.manifest.document_root
+    );
+    authenticate_public_data_v3(&pinned, raw.public.clone())?;
+    let manifest = compact::population_manifest(
+        pinned.signed,
+        compact::scheme_entries_digest_v3(&raw.public.entries)?,
+        cfg.dataset == "msmarco1024",
+    );
+    let digest = compact::scheme_manifest_digest_v3(&manifest)?;
+    let trusted = compact::TrustedSchemeSnapshotV3 {
+        owner_public_key: pinned.owner_public_key,
+        expected_manifest_digest: digest,
+        signed: compact::SignedSchemeManifestV3 {
+            manifest,
+            signature: key.sign(&digest).to_bytes().to_vec(),
+        },
+    };
+    compact::validate_population_source(&trusted)?;
+    let trusted_path = run.join("snapshots/compact/client/trusted.json");
+    if trusted_path.exists() {
+        let old: compact::TrustedSchemeSnapshotV3 =
+            serde_json::from_reader(File::open(&trusted_path)?)?;
+        ensure!(old == trusted, "population source identity changed");
+    }
+    let prepared = compact::PreparedSchemeSnapshotV3 {
+        trusted,
+        coarse_fixed: compact_coordinates_v1(&raw.index.coarse_centroids)?,
+        fine_fixed: compact_fp16_v1(&raw.public.fine_bits)?,
+        public: raw.public,
+        index: raw.index,
+        metadata: raw.metadata,
+        source_ids: raw.source_ids,
+        raw_bits: vec![],
+        fixed_documents: vec![],
+        commitments: vec![],
+        component_hashes: vec![],
+        tree: DocumentTreeV3 {
+            document_count: 0,
+            levels: vec![],
+        },
+        raw_component_hashes: raw.component_hashes,
+        raw_tree: raw.tree,
+    };
+    let envelope = OfflineCompact {
+        version: 1,
+        input_binding: binding,
+        corpus: cfg,
+        prepared,
+    };
+    save_offline(
+        &run.join("snapshots/compact/server/offline.compact"),
+        &envelope,
+    )?;
+    json_write(&trusted_path, &envelope.prepared.trusted)
+}
+
 pub fn prepare_compact(run: &Path) -> Result<()> {
     let output = run.join("snapshots/compact/server/offline.compact");
     if output.exists() {
@@ -908,7 +1016,8 @@ pub fn load_compact(run: &Path) -> Result<compact::PreparedSchemeSnapshotV3> {
         pinned == envelope.prepared.trusted,
         "pinned compact manifest changed"
     );
-    envelope.prepared.raw_bits = DiskCorpus::new(envelope.corpus, &run.join("inputs"))?.load_all()?;
+    envelope.prepared.raw_bits =
+        DiskCorpus::new(envelope.corpus, &run.join("inputs"))?.load_all()?;
     envelope.prepared.fixed_documents = envelope
         .prepared
         .raw_bits

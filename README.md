@@ -24,6 +24,10 @@ bash scripts/isolated.sh "$py" scripts/artifact.py report --dataset sample
 
 如已在只含本副本的离线容器内，可分别执行 `bash scripts/acceptance.sh build`、`tests`、`sample`。先把 `PYTHON` 指向预装的 CPython 3.10，设置 `CARGO_HOME="$PWD/artifacts/acceptance/cargo-home"`、`CARGO_TARGET_DIR="$PWD/artifacts/acceptance/target"`、`CARGO_NET_OFFLINE=true`、`PYTHONNOUSERSITE=1`、`LD_LIBRARY_PATH="$PWD/third_party/native/lib"`，将 `$PWD/third_party/native/bin` 放在 PATH 首位。验收脚本中的 build 同时初始化 venv。按阶段复验可保留相同工作目录，验证干净构建时请使用新副本。
 
+## 运行 MS MARCO
+
+`msmarco128` 和 `msmarco1024` 使用同一组前 100 万篇文档和按原始 ID 对齐的查询。已有发布材料可以载入后复跑四种方法。导入原始图、制备与恢复命令、真实查询验收记录见 [MS MARCO 认证材料](docs/msmarco-materials.md)。
+
 ## 运行 LoTTE
 
 `dataset/lotte/files.json` 列出导入的 900 个常规文件、长度及 SHA-256。准备一个包含 `inputs/` 和 `native-material/` 的只读来源。导入在有来源可见的环境运行，随后只在新副本里执行。源数据约 149 GB，导入程序逐文件复制与验哈希，支持重试。完整输入来源、图和认证结构的边界见[数据说明](dataset/lotte/README.md)。

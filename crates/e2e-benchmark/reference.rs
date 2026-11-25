@@ -25,31 +25,68 @@ fn main() -> Result<()> {
     );
     let s = &snapshot.prepared;
     scheme::validate_trusted_scheme_snapshot_v3(&s.trusted)?;
-    let queries = gem_search::import_queries(
-        input.join("queries.npy"),
-        128,
-        32,
-        s.trusted.signed.manifest.source().params.clone(),
-    )?;
+    let base = s.trusted.signed.manifest.source();
+    let dimension = usize::from(base.dimension);
+    let queries = gem_lotte_auth_pilot::corpus_queries(&input, &snapshot.corpus, base)?;
+    let is_ms = offline::is_msmarco(&snapshot.corpus.dataset);
     ensure!(queries.len() == snapshot.corpus.queries);
     let data = offline::DiskCorpus::new(snapshot.corpus, &input)?;
-    let outpath = out.join(if env::args().nth(2).as_deref() == Some("--compare-frozen") {
-        "recomputed-reference.jsonl"
-    } else {
-        "native-reference.jsonl"
-    });
+    let outpath = out.join(
+        if env::args().nth(2).as_deref() == Some("--compare-frozen") {
+            "recomputed-reference.jsonl"
+        } else {
+            "native-reference.jsonl"
+        },
+    );
     let query_count = queries.len();
+    let mut wanted = std::collections::BTreeSet::new();
+    if env::args().nth(2).as_deref() == Some("--ids") {
+        ensure!(is_ms);
+        for v in env::args().nth(3).context("query ids")?.split(',') {
+            let id: usize = v.parse()?;
+            ensure!(id < query_count);
+            wanted.insert(id);
+        }
+    } else {
+        wanted.extend(0..query_count);
+    }
+    let cache = out.join("native-queries");
+    if is_ms {
+        fs::create_dir_all(&cache)?;
+    }
     let tmp = outpath.with_extension("pending");
     let mut writer = fs::File::create(&tmp)?;
     for (id, query) in queries.into_iter().enumerate() {
         ensure!(query.query_id == id as u64);
+        let file = cache.join(format!("q{id:04}.json"));
+        let query_sha = hex::encode(hash_serialized(b"query", &query)?);
+        if is_ms && file.is_file() {
+            let row: serde_json::Value = serde_json::from_reader(fs::File::open(&file)?)?;
+            ensure!(
+                row["query_id"] == id
+                    && row["query_sha256"] == query_sha
+                    && row["snapshot"] == hex::encode(s.trusted.expected_manifest_digest)
+            );
+            writeln!(writer, "{}", row)?;
+            continue;
+        }
+        if !wanted.contains(&id) {
+            continue;
+        }
+        let tokens = usize::from(query.token_count);
         let q = CompactQueryV3::new(query.clone())?;
         let coarse = fixed_similarity_table_v3(&q, &s.coarse_fixed)?;
         let fine = fixed_similarity_table_v3(&q, &s.fine_fixed)?;
+        let stage_domain = b"four-method.stage-verified-matrices.v1";
+        let fine_rows = s.fine_fixed.len() / dimension;
+        let fine_digest = hex::encode(hash_serialized(
+            stage_domain,
+            &[(0u32, fine_rows, &fine)].as_slice(),
+        )?);
         let tables = FixedMetricTablesV3::from_complete_tables(
             &coarse,
             fine,
-            s.fine_fixed.len() / 128,
+            s.fine_fixed.len() / dimension,
             &q,
             &s.index.cluster_entries,
         )?;
@@ -62,7 +99,7 @@ fn main() -> Result<()> {
                 let fixed = compact_fp16_v1(&raw)?;
                 Ok((
                     doc,
-                    raw.len() / 128,
+                    raw.len() / dimension,
                     fixed_similarity_table_serial_v3(&q, &fixed)?,
                 ))
             })
@@ -79,22 +116,17 @@ fn main() -> Result<()> {
             )?))
         };
         let stage_digests = [
-            stage_digest(&vec![(0, coarse.len() / 32, coarse)])?,
-            stage_digest(&vec![(
-                0,
-                s.fine_fixed.len() / 128,
-                fixed_similarity_table_v3(&q, &s.fine_fixed)?,
-            )])?,
+            stage_digest(&vec![(0, coarse.len() / tokens, coarse)])?,
+            fine_digest,
             stage_digest(&matrices)?,
         ];
-        let query_sha = hex::encode(hash_serialized(b"query", &query)?);
-        writeln!(
-            writer,
-            "{}",
-            json!({"query_id":id,"query_sha256":query_sha,"snapshot":hex::encode(s.trusted.expected_manifest_digest),
+        let row = json!({"query_id":id,"query_sha256":query_sha,"snapshot":hex::encode(s.trusted.expected_manifest_digest),
             "execution_digest":digest,"candidates":ids.len(),"result_count":ranking.len(),"ranking":ranking,"candidate_ids":ids,"stage_digests":stage_digests,
-            "rerank_tokens":matrices.iter().map(|x|x.1).sum::<usize>()})
-        )?;
+            "rerank_tokens":matrices.iter().map(|x|x.1).sum::<usize>(),"query_tokens":tokens,"dimension":dimension});
+        if is_ms {
+            offline::json_write(&file, &row)?;
+        }
+        writeln!(writer, "{}", row)?;
         if (id + 1) % 100 == 0 {
             writer.sync_data()?;
             eprintln!("verified native reference {}/{}", id + 1, query_count);

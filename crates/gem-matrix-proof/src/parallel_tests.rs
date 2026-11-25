@@ -2,6 +2,21 @@ use super::*;
 use rand::{SeedableRng, rngs::StdRng};
 
 #[test]
+fn concurrent_cold_generator_requests_share_a_completed_basis() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .build()
+            .unwrap();
+        let inputs = pool.broadcast(|_| prepare_projection_generators_v1(4099).unwrap());
+        tx.send(inputs.windows(2).all(|p| Arc::ptr_eq(&p[0], &p[1])))
+            .unwrap();
+    });
+    assert!(rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap());
+}
+
+#[test]
 fn parallel_freivalds_checks_every_query_row_in_both_domains() {
     let rows = 2048;
     let columns = 4;

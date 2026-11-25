@@ -1,6 +1,7 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use gem_auth_scheme_multi::compact as gem;
 use gem_core::{Hash, hash_serialized};
+use rayon::prelude::*;
 use std::{fs, path::Path};
 
 // Fixed-width bincode fields of EManifest and EAuth, in their original wire order.
@@ -21,34 +22,38 @@ fn sign_book(
     source: Hash,
     stage: usize,
     coords: &[i16],
+    dimension: usize,
     h: usize,
     repr: u8,
     key: &SigningKey,
+    save_rows: Option<&Path>,
 ) -> Result<Signed> {
     let points = if repr == 1 {
-        gem_matrix_proof::prepare_projection_generators_v1(h * 128)?;
+        let basis = gem::PopulationBasis::new(h, dimension)?;
         coords
-            .chunks(h * 128)
-            .map(|chunk| {
-                let mut block = chunk.to_vec();
-                block.resize(h * 128, 0);
-                gem::numeric::commit_matrix(&block)
-            })
-            .collect::<gem_core::Result<Vec<_>>>()?
+            .par_chunks(h * dimension)
+            .map(|chunk| basis.commit(chunk))
+            .collect::<Vec<_>>()
     } else {
         Vec::new()
     };
     let raw = if repr == 0 { coords } else { &[] };
     let material = (
         0u32,
-        coords.len() / 128,
+        coords.len() / dimension,
         raw,
         Vec::<u16>::new(),
         Vec::<u32>::new(),
-        points,
+        &points,
     );
     // Each static book is a single authenticated leaf in e_prepare.
     let root = hash_serialized(b"four-method.material.v1", &material)?;
+    if let Some(out) = save_rows.filter(|_| repr == 1 && h == 1) {
+        gem_lotte_auth_pilot::offline::atomic_bytes(
+            &out.join(format!("book-rows-{}.bin", hex::encode(root))),
+            points.as_flattened(),
+        )?;
+    }
     let manifest = (
         1,
         source,
@@ -56,7 +61,7 @@ fn sign_book(
         gem_matrix_proof::GENERATOR_ID_V1.to_owned(),
         stage as u8,
         h,
-        128,
+        dimension,
         1,
         root,
         repr,
@@ -85,7 +90,7 @@ fn verify(packet: &[u8], anchors: &[u8], method: usize) -> Result<[u8; 128]> {
                 && m.3 == gem_matrix_proof::GENERATOR_ID_V1
                 && m.4 as usize == i
                 && m.5 == height
-                && m.6 == 128
+                && m.6 == usize::from(snapshot.signed.manifest.source().dimension)
                 && m.7
                     == if i < 2 {
                         1
@@ -122,17 +127,20 @@ fn main() -> Result<()> {
             && envelope.prepared.trusted == snapshot
     );
     // The same offline material-owner key signs both the directory and the stage catalogs.
-    let key = SigningKey::from_bytes(&[19; 32]);
+    let key = gem_lotte_auth_pilot::material_owner_key(full, &snapshot)?;
+    let population =
+        gem_auth_scheme_original::compact::is_population_source(&snapshot.signed.manifest);
     gem::prepare_cluster_postings(&envelope.prepared, &key, out)?;
     let raw = &envelope.prepared.public;
-    let public = gem::SchemePublicPayloadV3 {
-        entries: raw.entries.clone(),
-        raw_centroids: Some(raw.clone()),
-    };
-    gem::authenticate_scheme_public_data_v3(
-        &snapshot,
-        gem::SchemeBackendV3::FixedRawFp16,
-        &public,
+    gem::validate_trusted_scheme_snapshot_v3(&snapshot)?;
+    let parent = &snapshot.signed.manifest.source;
+    gem_auth_v3::authenticate_public_data_v3(
+        &gem_auth_v3::TrustedSnapshotV3 {
+            owner_public_key: snapshot.owner_public_key,
+            expected_manifest_digest: gem_auth_v3::manifest_digest_v3(&parent.manifest)?,
+            signed: parent.clone(),
+        },
+        raw.clone(),
     )?;
     let coarse = gem::numeric::fixed_coordinates_v1(
         &raw.coarse_bits
@@ -144,18 +152,26 @@ fn main() -> Result<()> {
     let fine = gem::numeric::fixed_fp16_v1(&raw.fine_bits)?;
     let anchors = [snapshot.owner_public_key, key.verifying_key().to_bytes()].concat();
     fs::write(out.join("anchors.bin"), &anchors)?;
+    let mut signed_books = std::collections::BTreeMap::new();
     for (method, name) in METHODS.iter().enumerate() {
         let mut stages = Vec::new();
         for (stage, coords) in [&coarse, &fine].into_iter().enumerate() {
             let (h, repr) = layout(method, stage);
-            stages.push(sign_book(
-                snapshot.expected_manifest_digest,
-                stage,
-                coords,
-                h,
-                repr,
-                &key,
-            )?);
+            let cache_key = (stage, h, repr);
+            if let std::collections::btree_map::Entry::Vacant(slot) = signed_books.entry(cache_key)
+            {
+                slot.insert(sign_book(
+                    snapshot.expected_manifest_digest,
+                    stage,
+                    coords,
+                    usize::from(snapshot.signed.manifest.source().dimension),
+                    h,
+                    repr,
+                    &key,
+                    population.then_some(out),
+                )?);
+            }
+            stages.push(signed_books[&cache_key].clone());
         }
         let (h, repr) = layout(method, 2);
         let doc_file = full.join(format!("native-material/global-h{h}-r{repr}.auth"));

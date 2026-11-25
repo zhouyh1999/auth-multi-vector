@@ -47,6 +47,7 @@ pub(super) fn publish_joined_codebook(
         "raw and joined codebook snapshots differ"
     );
     let sizes = book_rows(&raw);
+    let dimension = usize::from(raw.signed.manifest.source().dimension);
     let parts = [&source.coarse_fixed, &source.fine_fixed];
     for (i, coords) in parts.iter().enumerate() {
         let auth = &stages[i];
@@ -55,18 +56,18 @@ pub(super) fn publish_joined_codebook(
         ensure!(
             m.source == raw.expected_manifest_digest
                 && m.stage as usize == i
-                && m.dimension == POP_DIM
+                && m.dimension == dimension
                 && m.representation == 0
                 && m.h == 1
                 && m.leaf_count == 1
                 && sizes[i] > 0
-                && sizes[i].checked_mul(POP_DIM) == Some(coords.len())
+                && sizes[i].checked_mul(dimension) == Some(coords.len())
                 && e_leaf(&pop_material(0, sizes[i], coords.to_vec(), vec![]))? == m.root,
             "joined codebook input does not match signed Raw material"
         );
     }
     let coordinates = [parts[0].as_slice(), parts[1].as_slice()].concat();
-    let width = CODEBOOK_HEIGHT * POP_DIM;
+    let width = CODEBOOK_HEIGHT * dimension;
     gem_matrix_proof::prepare_projection_generators_v1(width)?;
     let points = coordinates
         .par_chunks(width)
@@ -79,7 +80,7 @@ pub(super) fn publish_joined_codebook(
             numeric::commit_matrix(&padded)
         })
         .collect::<Result<Vec<_>>>()?;
-    let material = pop_material(0, coordinates.len() / POP_DIM, vec![], points);
+    let material = pop_material(0, coordinates.len() / dimension, vec![], points);
     let root = e_leaf(&material)?;
     gem_cli::full_snapshot::atomic_bytes(&material_file(out, root), &e_encode(&material)?)?;
     Ok(root)
@@ -119,11 +120,12 @@ pub(super) fn open_joined_codebook(
     request: &SchemeRequestV3,
 ) -> anyhow::Result<EServer> {
     let sizes = book_rows(&source.trusted);
+    let dimension = usize::from(source.trusted.signed.manifest.source().dimension);
     let material = read_material(dir, root, sizes)?;
     let n = material.rows;
     ensure!(
-        sizes[0].checked_mul(POP_DIM) == Some(source.coarse_fixed.len())
-            && sizes[1].checked_mul(POP_DIM) == Some(source.fine_fixed.len()),
+        sizes[0].checked_mul(dimension) == Some(source.coarse_fixed.len())
+            && sizes[1].checked_mul(dimension) == Some(source.fine_fixed.len()),
         "joined codebook material"
     );
     let (name, stage) = e_stage(CODEBOOK_STAGE)?;

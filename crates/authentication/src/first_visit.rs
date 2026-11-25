@@ -77,7 +77,7 @@ pub(super) fn verify_visit(
             m.stage as usize == i
                 && m.source == index
                 && m.h == heights[i]
-                && m.dimension == 128
+                && m.dimension == usize::from(base.dimension)
                 && m.representation == e_repr(policy)
                 && m.leaf_count == if i == 2 { base.document_count } else { 1 },
             "stage manifest binding"
@@ -104,6 +104,9 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
     for (policy, name) in VISIT_METHODS {
         let (source, auth): (TrustedSchemeSnapshotV3, [EAuth; 3]) =
             e_decode(&std::fs::read(input.join(format!("{name}.bin")))?)?;
+        if is_population_source(&source.signed.manifest) {
+            continue;
+        }
         let oracle = std::fs::read(input.join(format!("{name}.pins")))?;
         anyhow::ensure!(oracle.len() == 128);
         for (stage, scope) in VISIT_STAGES.iter().enumerate() {
@@ -161,6 +164,7 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
 }
 pub struct VisitClient {
     pub(super) address: VisitAddress,
+    dataset_route: String,
     pub(super) ca: X509,
     pub(super) certificate_hash: Vec<u8>,
     pub(super) token: String,
@@ -171,6 +175,13 @@ impl VisitClient {
         let config: serde_json::Value =
             serde_json::from_slice(&std::fs::read(root.join("connection.json"))?)?;
         anyhow::ensure!(config["tls_name"] == VISIT_HOST);
+        let dataset_route = config["dataset_route"]
+            .as_str()
+            .unwrap_or("lotte-pooled-dev");
+        anyhow::ensure!(matches!(
+            dataset_route,
+            "lotte-pooled-dev" | "msmarco128" | "msmarco1024"
+        ));
         let address = config["address"]
             .as_str()
             .ok_or_else(|| anyhow::anyhow!("digest address"))?
@@ -184,6 +195,7 @@ impl VisitClient {
         let keys = visit_keys(&std::fs::read(root.join("anchors.bin"))?)?;
         Ok(Self {
             address,
+            dataset_route: dataset_route.to_owned(),
             ca,
             certificate_hash,
             token,
@@ -238,8 +250,8 @@ impl VisitClient {
         );
         let connected = Instant::now();
         let request = format!(
-            "GET /lotte-pooled-dev/{name}/{scope} HTTP/1.0\r\nHost: {VISIT_HOST}\r\nAuthorization: Bearer {}\r\nX-Visit: {id}\r\nConnection: close\r\n\r\n",
-            self.token
+            "GET /{}/{name}/{scope} HTTP/1.0\r\nHost: {VISIT_HOST}\r\nAuthorization: Bearer {}\r\nX-Visit: {id}\r\nConnection: close\r\n\r\n",
+            self.dataset_route, self.token
         );
         tls.write_all(request.as_bytes())?;
         tls.flush()?;

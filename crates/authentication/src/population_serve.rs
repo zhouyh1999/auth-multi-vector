@@ -11,6 +11,7 @@ pub(super) struct PopCatalog {
 }
 pub struct PopulationService {
     pub(super) source: PreparedSchemeSnapshotV3,
+    pub(super) material_owner: [u8; 32],
     pub(super) postings: Option<ClusterCatalog>,
     pub(super) layouts: BTreeMap<u8, UnifiedCatalog>,
     pub(super) offsets: Vec<u64>,
@@ -44,6 +45,50 @@ pub(super) fn pop_empty_server(work: FairWork) -> EServer {
         indices: BTreeMap::new(),
     }
 }
+fn open_population_book(
+    book: &mut EServer,
+    dir: &PopPath,
+    trusted: &TrustedSchemeSnapshotV3,
+    stage: usize,
+    policies: &[u8],
+) -> anyhow::Result<()> {
+    let n = book.work.global_rows;
+    for (policy, name) in [(RAW_LAYOUT, "raw"), (TOKEN_LAYOUT, "vida_per_token")] {
+        if !policies.contains(&policy) {
+            continue;
+        }
+        let (snapshot, stages): (TrustedSchemeSnapshotV3, [EAuth; 3]) =
+            e_decode(&std::fs::read(dir.join(format!("{name}.bin")))?)?;
+        let auth = &stages[stage];
+        e_auth(auth, trusted.owner_public_key)?;
+        let m = &auth.manifest;
+        let repr = e_repr(arithmetic(policy));
+        anyhow::ensure!(
+            snapshot == *trusted
+                && m.source == trusted.expected_manifest_digest
+                && m.stage as usize == stage
+                && m.representation == repr
+                && m.h == 1
+                && m.dimension == usize::from(trusted.signed.manifest.source().dimension)
+                && m.leaf_count == 1
+        );
+        let material = if repr == 0 {
+            pop_material(0, n, book.work.documents[0].clone(), vec![])
+        } else {
+            gem_matrix_proof::prepare_projection_generators_v1(m.dimension)?;
+            let points =
+                pop_read_points(&dir.join(format!("book-rows-{}.bin", hex::encode(m.root))))?;
+            anyhow::ensure!(points.len() == n);
+            let decoded = decode_points(&points)?;
+            book.cases
+                .insert(1, e_case(&book.work, 1, points.clone(), decoded, m.root)?);
+            pop_material(0, n, vec![], points)
+        };
+        anyhow::ensure!(e_leaf(&material)? == m.root, "codebook material identity");
+        book.materials.insert((1, repr), vec![material]);
+    }
+    Ok(())
+}
 impl PopulationService {
     pub fn open(
         root: &PopPath,
@@ -62,6 +107,7 @@ impl PopulationService {
         );
         let base = trusted.signed.manifest.source();
         let n = base.document_count as usize;
+        let dimension = usize::from(base.dimension);
         anyhow::ensure!(
             source.raw_tree.root()? == base.document_root
                 && source.index.cluster_entries == source.public.entries
@@ -86,11 +132,12 @@ impl PopulationService {
             block_offsets.push(block_offsets[i] + rows.div_ceil(POP_HEIGHT));
         }
         let total = *offsets.last().unwrap() as usize;
-        let mut fixed = Vec::with_capacity(total * POP_DIM);
+        let mut fixed = Vec::with_capacity(total * dimension);
         for s in shards {
             let packed = std::fs::read(pop_shard_file(root, s.doc_start, "fixed-i16.bin"))?;
             anyhow::ensure!(
-                packed.len() == (offsets[s.doc_end] - offsets[s.doc_start]) as usize * POP_DIM * 2
+                packed.len()
+                    == (offsets[s.doc_end] - offsets[s.doc_start]) as usize * dimension * 2
             );
             fixed.extend(
                 packed
@@ -98,8 +145,17 @@ impl PopulationService {
                     .map(|b| i16::from_le_bytes([b[0], b[1]])),
             );
         }
-        anyhow::ensure!(fixed.len() == total * POP_DIM);
-        let key = owner_key_for_server();
+        anyhow::ensure!(fixed.len() == total * dimension);
+        let population = is_population_source(&trusted.signed.manifest);
+        anyhow::ensure!(
+            !population || policies.iter().all(|&p| unified(p)),
+            "population source requires an authenticated layout"
+        );
+        let key = if population {
+            trusted.owner_public_key
+        } else {
+            owner_key_for_server()
+        };
         // Owner bundles and native material are sibling directories in a prepared dataset.
         let postings =
             if policies.contains(&BLOCK_POWER_METHOD) || policies.contains(&POSTINGS_LAYOUT) {
@@ -121,6 +177,7 @@ impl PopulationService {
             e_auth(&auth, key)?;
             anyhow::ensure!(
                 auth.manifest.source == trusted.expected_manifest_digest
+                    && auth.manifest.dimension == dimension
                     && auth.manifest.stage == 2
                     && auth.manifest.h == h
                     && auth.manifest.representation == repr
@@ -201,7 +258,7 @@ impl PopulationService {
             .enumerate()
         {
             let (name, stage) = e_stage(i as u8)?;
-            let n = coords.len() / POP_DIM;
+            let n = coords.len() / dimension;
             let work = FairWork {
                 name,
                 stage,
@@ -228,7 +285,17 @@ impl PopulationService {
                 .map(|&p| pop_route(p, false).1[i])
                 .collect::<Vec<_>>();
             if !hs.is_empty() {
-                e_prepare(&mut book, &hs, [19; 32])?;
+                if population {
+                    open_population_book(
+                        &mut book,
+                        &root.with_file_name("bundles"),
+                        trusted,
+                        i,
+                        policies,
+                    )?;
+                } else {
+                    e_prepare(&mut book, &hs, [19; 32])?;
+                }
             }
             books.push(book);
         }
@@ -271,6 +338,7 @@ impl PopulationService {
         }
         Ok(Self {
             layouts,
+            material_owner: key,
             source,
             postings,
             offsets,
@@ -349,8 +417,9 @@ impl PopulationService {
         let docs = bounds
             .par_iter()
             .map(|&(id, n)| {
-                let start = self.offsets[id as usize] as usize * POP_DIM;
-                self.fixed[start..start + n * POP_DIM].to_vec()
+                let dimension = usize::from(q.source.dimension);
+                let start = self.offsets[id as usize] as usize * dimension;
+                self.fixed[start..start + n * dimension].to_vec()
             })
             .collect::<Vec<_>>();
         let matrices = if score {
@@ -365,10 +434,10 @@ impl PopulationService {
             documents: docs,
             matrices,
             source: r.manifest_digest,
-            global_rows: 180,
+            global_rows: usize::from(self.source.trusted.signed.manifest.source().max_doc_tokens),
         };
         let mut stage = pop_empty_server(work);
-        stage.key = owner_key_for_server();
+        stage.key = self.material_owner;
         let mut material = Vec::with_capacity(ids.len());
         let mut points = vec![];
         let mut decoded = vec![];

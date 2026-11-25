@@ -11,5 +11,9 @@ fn main() -> Result<()> {
     gem_lotte_auth_pilot::workspace_output(&root)?;
     offline::import_index(&root)?;
     offline::prepare_raw(&root)?;
-    offline::prepare_compact(&root)
+    if offline::is_msmarco(&offline::config(&root)?.dataset) {
+        offline::prepare_population_source(&root)
+    } else {
+        offline::prepare_compact(&root)
+    }
 }

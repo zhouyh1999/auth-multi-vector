@@ -16,8 +16,11 @@ from artifact.run import benchmark, plan_for
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=('validate-data','import','prepare','reference','benchmark','test-e2e','audit','report'))
-    parser.add_argument('--dataset', choices=('sample','lotte'), required=True)
+    parser.add_argument('--dataset', choices=('sample','lotte','msmarco128','msmarco1024'), required=True)
     parser.add_argument('--plan', choices=('sample','smoke','prefix512','full','unified-sample','unified-smoke','unified-prefix512','unified-full'))
+    parser.add_argument('--graph', type=Path, help='pinned MS MARCO index.v3')
+    parser.add_argument('--vectors', type=Path, help='original encoder dataset directory')
+    parser.add_argument('--query-map', type=Path, help='query-row-mapping.json from ColBERT first1M')
     parser.add_argument('--source', type=Path, help='directory containing inputs/ and native-material/')
     parser.add_argument('--run', help='run directory relative to the workspace')
     parser.add_argument('--recorded-binary', metavar='SHA256',
@@ -26,6 +29,9 @@ def main():
     os.chdir(ROOT)
     os.umask(0o077)
     dataset = args.dataset
+    ms = dataset in ('msmarco128','msmarco1024')
+    if ms and args.plan:
+        require(args.plan in ('unified-smoke','unified-prefix512','unified-full'), 'MS MARCO uses the current four methods')
     environment(dataset)
     if args.recorded_binary is not None:
         import re
@@ -41,15 +47,24 @@ def main():
     with (work / '.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.command == 'import':
-            require(dataset == 'lotte' and args.source, 'import needs --dataset lotte --source DIR')
-            import_lotte(args.source, work)
+            if ms:
+                from artifact.msmarco import import_msmarco, restore_msmarco
+                backup = args.source.resolve(strict=True) if args.source else None
+                graph = args.graph or (backup / 'inputs/index.v3' if backup else None)
+                mapping = args.query_map or (backup / 'inputs/query-row-mapping.json' if backup else None)
+                import_msmarco(dataset, work, graph, args.vectors, mapping, public_only=bool(backup))
+                if backup:
+                    restore_msmarco(work, backup)
+            else:
+                require(dataset == 'lotte' and args.source, 'import needs --dataset lotte --source DIR')
+                import_lotte(args.source, work)
         elif args.command == 'validate-data':
             validate(dataset, work)
         elif args.command == 'prepare':
             prepare(dataset, work)
         elif args.command == 'reference':
             validate(dataset, work)
-            reference(dataset, work)
+            reference(dataset, work, args.plan)
         elif args.command in ('audit','report'):
             parent = output(Path(CONFIG['paths']['results']) / dataset, 'results')
             if args.run:
@@ -69,9 +84,11 @@ def main():
             plan = plan_for(dataset, label)
             if args.command == 'test-e2e':
                 prepare(dataset, work)
-                if dataset == 'sample':
-                    reference(dataset, work)
+                if dataset == 'sample' or ms:
+                    reference(dataset, work, label)
             else:
+                if ms:
+                    require((work/'release-files.json').is_file(), 'prepare or restore the MS MARCO release first')
                 validate(dataset, work)
                 publish_bundles(work, reuse_catalog=True)
             run = benchmark(dataset, work, plan)

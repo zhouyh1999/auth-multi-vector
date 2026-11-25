@@ -40,7 +40,12 @@ def audit(dataset, work, run, *, recorded_binary=None):
             digest(run / 'client-runtime/source.pem') and ident['owner_keys_sha256'] ==
             digest(anchors), 'reference or trust identity changed')
     native = {r['query_id']: r for r in map(json.loads, refs.read_bytes().splitlines())}
-    require(set(native) == set(range(2931 if dataset == 'lotte' else 1)), 'native reference coverage')
+    ms = dataset in ('msmarco128', 'msmarco1024')
+    if ms:
+        mapping = read(work / 'inputs/query-rows.json')
+        require(set(plan['ids']) <= set(native) <= set(range(len(mapping))), 'MS MARCO native reference coverage')
+    else:
+        require(set(native) == set(range(2931 if dataset == 'lotte' else 1)), 'native reference coverage')
     require(ident['threads'] == CONFIG[dataset]['threads'] and ident['network_mbps'] == 300 and
             ident['rtt_ms'] == 0 and ident['sample'] == len(plan['ids']) and
             ident['client_trust'] == 'fresh_tls_signed_manifests', 'runtime profile')
@@ -83,13 +88,16 @@ def audit(dataset, work, run, *, recorded_binary=None):
             require(packets[f'{m}.{stage}.bin'] == (d['payload_bytes'], d['body_sha256']), 'publication bytes')
             require(r['new_index_pin'] == method_pins[:32].hex() == native[q]['snapshot'] == ident['source'] and r['new_stage_pins'] ==
                     [method_pins[32+i*32:64+i*32].hex() if idx in (3,i) else '00'*32 for i in range(3)], 'fetched pins')
+            tokens = native[q].get('query_tokens', 32)
+            if ms:
+                require(r['original_query_id'] == mapping[q][0] and r['query_tokens'] == tokens == mapping[q][2], 'real query identity')
             bill = r['wire_parts']
             if joint:
                 phase = r['server_phases']
                 require(phase['codebook_openings'] == phase['codebook_projections'] == int(idx != 2),
                         'joined codebook proof coverage')
                 rerank_rows = r['real_rows'] if idx >= 2 else 0
-                require(bill['similarity_table_bytes'] == 4*32*(phase['codebook_rows']+rerank_rows),
+                require(bill['similarity_table_bytes'] == 4*tokens*(phase['codebook_rows']+rerank_rows),
                         'joined codebook and rerank table sizes')
             if recorded_binary is None:
                 postings = idx == 3 and (code == 16 or (code == 5 and cluster_pin is not None))
@@ -117,10 +125,10 @@ def audit(dataset, work, run, *, recorded_binary=None):
                 require(r['height'] == layout[idx] and answers.setdefault(idx, r['execution_digest']) == r['execution_digest'],
                         'authenticated matrix comparison')
                 if not joint:
-                    require(bill['similarity_table_bytes'] == (0 if code in (0,10) else 4*32*r['real_rows']), 'table encoding')
+                    require(bill['similarity_table_bytes'] == (0 if code in (0,10) else 4*tokens*r['real_rows']), 'table encoding')
                 if code in (1,2,11):
-                    proofs = 32 if code in (1,11) else 1
-                    require(bill['ipa_argument_bytes'] == 544*proofs and bill['aggregated_claim_bytes'] == 32*proofs, 'IPA count')
+                    proofs = tokens if code in (1,11) else 1
+                    require(bill['ipa_argument_bytes'] == (64 * (native[q].get('dimension', 128).bit_length()-1) + 96)*proofs and bill['aggregated_claim_bytes'] == 32*proofs, 'IPA count')
                 if code in (5,15,16):
                     require(bill['projection_or_direct_opening_bytes'] > 0 and bill['ipa_argument_bytes'] > 0, 'block proof')
             warm += r['warmup']

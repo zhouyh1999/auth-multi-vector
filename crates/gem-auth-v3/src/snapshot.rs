@@ -20,6 +20,41 @@ pub fn request_digest_v3(q: &RawRequestV3) -> Result<Hash> {
 pub(crate) fn hash_value<T: serde::Serialize>(domain: &[u8], v: &T) -> Result<Hash> {
     gem_core::hash_serialized(domain, v)
 }
+/// Stream the canonical fixed-width bincode Vec<Vec<u16>> in document order.
+pub fn raw_documents_digest_v3(documents: &[Vec<u16>]) -> Result<Hash> {
+    use sha2::{Digest, Sha256};
+    let domain = b"gem.auth.v3.raw-provenance.1";
+    let length = documents
+        .iter()
+        .try_fold(8u64, |acc, doc| {
+            acc.checked_add((doc.len() as u64).checked_mul(2)?.checked_add(8)?)
+        })
+        .ok_or(GemError::NumericOverflow)?;
+    let mut hash = Sha256::new();
+    hash.update((domain.len() as u64).to_le_bytes());
+    hash.update(domain);
+    hash.update(length.to_le_bytes());
+    hash.update((documents.len() as u64).to_le_bytes());
+    let mut buffer = Vec::new();
+    for doc in documents {
+        hash.update((doc.len() as u64).to_le_bytes());
+        buffer.clear();
+        buffer.extend(doc.iter().flat_map(|word| word.to_le_bytes()));
+        hash.update(&buffer);
+    }
+    Ok(hash.finalize().into())
+}
+
+#[cfg(test)]
+#[test]
+fn bulk_fp16_provenance_preserves_the_signed_byte_encoding() {
+    let docs = vec![vec![0, 65535, 256], vec![], vec![0x8000, 7]];
+    assert_eq!(
+        raw_documents_digest_v3(&docs).unwrap(),
+        hash_value(b"gem.auth.v3.raw-provenance.1", &docs).unwrap()
+    );
+}
+
 pub fn component_hash_v3<T: serde::Serialize>(
     meta: &MetadataV3,
     kind: u8,
@@ -213,7 +248,7 @@ pub fn prepare_raw_snapshot_measured_v3(
     let mht_build_ms = started.elapsed().as_secs_f64() * 1000.;
     let started = std::time::Instant::now();
     let index_digest = hash_value(b"gem.auth.v3.index-provenance.1", &index)?;
-    let raw_digest = hash_value(b"gem.auth.v3.raw-provenance.1", &raw_bits)?;
+    let raw_digest = raw_documents_digest_v3(&raw_bits)?;
     let source_ids_digest = hash_value(b"gem.auth.v3.source-ids.1", &source_ids)?;
     let snapshot_id = hash_value(
         b"gem.auth.v3.snapshot.1",
@@ -318,7 +353,7 @@ pub fn validate_raw_snapshot_view_v3(s: RawSnapshotViewV3<'_>) -> Result<()> {
     let sources = &s.source_ids;
     if sources.iter().copied().collect::<BTreeSet<_>>().len() != sources.len()
         || hash_value(b"gem.auth.v3.index-provenance.1", &s.index)? != m.index_digest
-        || hash_value(b"gem.auth.v3.raw-provenance.1", &s.raw_bits)? != m.raw_digest
+        || raw_documents_digest_v3(s.raw_bits)? != m.raw_digest
         || hash_value(b"gem.auth.v3.source-ids.1", &sources)? != m.source_ids_digest
         || hash_value(
             b"gem.auth.v3.snapshot.1",
@@ -356,29 +391,34 @@ pub fn validate_raw_snapshot_view_v3(s: RawSnapshotViewV3<'_>) -> Result<()> {
     {
         return Err(GemError::InvalidManifest);
     }
-    let mut leaves = Vec::new();
-    let mut tokens = 0u64;
-    for (id, (meta, d)) in s.metadata.iter().zip(&s.index.documents).enumerate() {
-        if meta.doc_id as usize != id
-            || meta.token_count != d.token_count
-            || s.raw_bits[id].len() != usize::from(meta.token_count) * usize::from(m.dimension)
-        {
-            return Err(GemError::InvalidManifest);
-        }
-        decode_fp16_v3(&s.raw_bits[id])?;
-        tokens += u64::from(meta.token_count);
-        let h = [
-            component_hash_v3(meta, 0, meta)?,
-            component_hash_v3(meta, 1, &d.cluster_ids)?,
-            component_hash_v3(meta, 2, &d.compact_codes)?,
-            component_hash_v3(meta, 3, &d.adjacency)?,
-            component_hash_v3(meta, 4, &s.raw_bits[id])?,
-        ];
-        if h != s.component_hashes[id] {
-            return Err(GemError::HashMismatch);
-        }
-        leaves.push(document_leaf_v3(&h));
-    }
+    use rayon::prelude::*;
+    let leaves = s
+        .metadata
+        .par_iter()
+        .zip(&s.index.documents)
+        .enumerate()
+        .map(|(id, (meta, d))| -> Result<Hash> {
+            if meta.doc_id as usize != id
+                || meta.token_count != d.token_count
+                || s.raw_bits[id].len() != usize::from(meta.token_count) * usize::from(m.dimension)
+            {
+                return Err(GemError::InvalidManifest);
+            }
+            decode_fp16_v3(&s.raw_bits[id])?;
+            let h = [
+                component_hash_v3(meta, 0, meta)?,
+                component_hash_v3(meta, 1, &d.cluster_ids)?,
+                component_hash_v3(meta, 2, &d.compact_codes)?,
+                component_hash_v3(meta, 3, &d.adjacency)?,
+                component_hash_v3(meta, 4, &s.raw_bits[id])?,
+            ];
+            if h != s.component_hashes[id] {
+                return Err(GemError::HashMismatch);
+            }
+            Ok(document_leaf_v3(&h))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let tokens: u64 = s.metadata.iter().map(|m| u64::from(m.token_count)).sum();
     if tokens != m.token_count
         || DocumentTreeV3::build(&leaves)? != *s.tree
         || s.tree.root()? != m.document_root

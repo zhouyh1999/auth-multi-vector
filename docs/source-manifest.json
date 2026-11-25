@@ -61,7 +61,7 @@
    "destination": "crates/authentication/src/compact.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/compact.rs",
    "source_sha256": "82a330544b299f1e35730931c47e696da501c3994e89d738da2334de49d673c0",
-   "delivered_sha256": "03072d032cf7004caa723de8ab4b8df0affff65d71681cfc351f4403bd78fa68",
+   "delivered_sha256": "e0f2cacc4b4fcf13c2d9af24ec863dcd4b9131e59330578fb5c0a756d58d1278",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Introduced module boundaries and original shared types. Exposes first-contact publication, service, preparation and full-verifier regression. Registered offline cluster-postings preparation and the proof verifier. Exposes the four unified layout implementations and fixture verifier. Registers the combined codebook module."
@@ -133,7 +133,7 @@
    "destination": "crates/authentication/src/first_visit.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/first_visit.rs",
    "source_sha256": "2226bf37b242cd9f93a8f93dfb3dceaf724a9c4e225ec313cab066c32d4a5e32",
-   "delivered_sha256": "9f20eb13fc1745a540823050e7ff063c2e441a95043f926211b247f427af4288",
+   "delivered_sha256": "10898b860d5bd21cf4070bb49ceb13e1ee157c8541d75feded3fd2c299148e17",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Kept TLS 1.3 fresh fetch, manifest signatures and per-scope publication; trust and origin are supplied for this run. Pins the versioned cluster directory for complete block queries at the owner origin. Publishes and verifies signed unified layouts and their audit pins. Validates the content-addressed joined material before publishing Block v2."
@@ -160,7 +160,7 @@
    "destination": "crates/authentication/src/measure_visit.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/measure_visit.rs",
    "source_sha256": "43ed7ea0fc0ef693deff00daac5166b324a112d2484ae4c184e8105a69b8f4df",
-   "delivered_sha256": "c8196ead7add724eb78372fb8e5c3c395b7b119e6231d289c28c93b07f5596cb",
+   "delivered_sha256": "078d09ce388e426d25aeaa6427baca2dab6257dcbd668a19c48fb52f5855b193",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Preserved transaction timing and untimed parity check. Added optional capture of a copy of the successful sample wire after timing. Binds block requests to the owner's cluster pin and records it for audit. Dispatches measurements to the typed unified protocol for its layout IDs."
@@ -178,7 +178,7 @@
    "destination": "crates/authentication/src/population_owner.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/population_owner.rs",
    "source_sha256": "705e4cde8c5bbcc5337c560566b41946ce54b00d823a47dfd01f40010b284ca8",
-   "delivered_sha256": "48df0a691ce5882e0ce5df45e8c75a5653cf675156d1cb2e446b88ea7abe10ad",
+   "delivered_sha256": "a11eaec64fcf19da100447da784918d5c7082be5104c0d7cdc1a4d840367f3bb",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Retained native row/block commitments and signatures. Checkpoint receipts now bind input bytes, shard bounds, layout, offsets and output file hashes."
@@ -187,7 +187,7 @@
    "destination": "crates/authentication/src/population_serve.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/population_serve.rs",
    "source_sha256": "6559cf0acc9bc3d99895771a41077dc78761699f36d2aad9c3167cc37761e735",
-   "delivered_sha256": "67f9704b640dfaefd1e31f206d38e4c18b195736eb4a751fa35517d93ec1e3a0",
+   "delivered_sha256": "f9a091b4273e8e00bdd799f3c1a3b35ce0261ebcd49553cf5b146ec8b0139c11",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts. Serves selected cluster lists with a shared path, opens scored documents and itemizes the wire cost. Loads layout-specific document trees and their selective disclosure inputs. Replays full codebook scores for queries with or without selected graph entries. Loads one shared Block codebook and replays search with verified tables."
@@ -286,7 +286,7 @@
    "destination": "crates/e2e-benchmark/bundle_owner.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/digest-fetch-20261124.CtRzXj/owner.rs",
    "source_sha256": "8f1d8604843babe0093df31765f126cb427ea323e5ecef10d8c242fc8a61b366",
-   "delivered_sha256": "8788d18e385306966b616b9731fea13df4f109c39262ac5c60e415cbb396c9b3",
+   "delivered_sha256": "69bbfb90c942293f5d55b647efea814ca052ce1b5876add15077ef053b643253",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
    "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Prepares the authenticated postings offline using the material owner identity. Derives the unified signed layouts after authenticating the source and material catalogs."
@@ -295,7 +295,7 @@
    "destination": "crates/gem-cli/src/full_snapshot.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/offline.rs",
    "source_sha256": "569e48be7e8503766b2234404ecd5d095c42fb5db7d82537fbf2275a6ce0117d",
-   "delivered_sha256": "a9924f100527d8a72d122d3bfa971ce3ab6a7dbef10686ef108324a7aa9d1fa3",
+   "delivered_sha256": "b58832c86b4239fbd15ec6ef4847ac59a91ad1e296057e341f102542c234d12b",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
    "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract."
@@ -304,7 +304,7 @@
    "destination": "crates/e2e-benchmark/owner_main.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-fullquery-five-current-20261122-csr35/owner_main.rs",
    "source_sha256": "22aa88e26dd035fb483581a5087a9114ea47bdfed6f4482a259ab9586a035373",
-   "delivered_sha256": "12a7a8df75c1cbd984de49b4d2417b9b63134759413f903025ee868da7b574ae",
+   "delivered_sha256": "2d01ca37943ec7c4cdab9c3fa8fae14589c2348425040f11c412a9ca618408ba",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
    "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract."
@@ -313,7 +313,7 @@
    "destination": "crates/e2e-benchmark/serve_main.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/serve_main.rs",
    "source_sha256": "5f502e4a8b23b7ea63f949e0d167fbbd7ed646d5086a7765ab1c38c4195d9cef",
-   "delivered_sha256": "f494fee8c34bc70b2beec981933b8c7e0c5730644c3215daef313e2de00ce70e",
+   "delivered_sha256": "cee919679105c4ec4168d16e4de3f4882b4608f62e1f487faaec1513904cf10a",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
    "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Executes the unified comparison plans and sample rejection checks."
@@ -340,7 +340,7 @@
    "destination": "crates/gem-auth-scheme-v3/src/compact.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-auth-scheme-v3/src/compact.rs",
    "source_sha256": "148e1b5beb43264a6ff0bb229afc1d50c98c4c04c8a1f4ac66ac015e5bb34500",
-   "delivered_sha256": "148e1b5beb43264a6ff0bb229afc1d50c98c4c04c8a1f4ac66ac015e5bb34500",
+   "delivered_sha256": "9b79c0fcfd6979701838cf8ff3bccc33596c8957588418f92bb11e7dd4ba526e",
    "origin_kind": "experiment",
    "role": "gem-auth-scheme-v3",
    "change": "Copied verbatim."
@@ -394,7 +394,7 @@
    "destination": "crates/gem-auth-scheme-v3/src/snapshot.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-auth-scheme-v3/src/snapshot.rs",
    "source_sha256": "0093da4409932e67de263e93623405d1f4fd807f8e12f173fd1454b819f7aed0",
-   "delivered_sha256": "0093da4409932e67de263e93623405d1f4fd807f8e12f173fd1454b819f7aed0",
+   "delivered_sha256": "1ba2a3af1e976e791f6c11ebee1fcae26c7a34eaff4ad212ab3f01572358b4b9",
    "origin_kind": "experiment",
    "role": "gem-auth-scheme-v3",
    "change": "Copied verbatim."
@@ -403,7 +403,7 @@
    "destination": "crates/gem-auth-scheme-v3/src/tests.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-auth-scheme-v3/src/tests.rs",
    "source_sha256": "af1ca7e768e51cf71a4986da3d4e1e0a6456dab0bfcde2a55c0b7d2f3fdcf1b6",
-   "delivered_sha256": "af1ca7e768e51cf71a4986da3d4e1e0a6456dab0bfcde2a55c0b7d2f3fdcf1b6",
+   "delivered_sha256": "022ae9afd7f77e9496837913fbd3fe7b48ef35f4d3338cbb632090d122bb8e4a",
    "origin_kind": "experiment",
    "role": "gem-auth-scheme-v3",
    "change": "Copied verbatim."
@@ -475,7 +475,7 @@
    "destination": "crates/gem-auth-v3/src/snapshot.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-auth-v3/src/snapshot.rs",
    "source_sha256": "bde73c024e9ce2720b1fc7f06a03e0838b64bf8f07882e7b3c75dcdb499c7e4b",
-   "delivered_sha256": "bde73c024e9ce2720b1fc7f06a03e0838b64bf8f07882e7b3c75dcdb499c7e4b",
+   "delivered_sha256": "df6d44220a030eea8cb339b30be5adcbdf0ab3cf6adfcf8d620701beb9ca08f4",
    "origin_kind": "experiment",
    "role": "gem-auth-v3",
    "change": "Copied verbatim."
@@ -574,7 +574,7 @@
    "destination": "crates/gem-cli/src/full_snapshot.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-cli/src/full_snapshot.rs",
    "source_sha256": "bef79a57dd5566bb58b94781f9100b616ee6dc9784d21784fb09483bb640fa46",
-   "delivered_sha256": "a9924f100527d8a72d122d3bfa971ce3ab6a7dbef10686ef108324a7aa9d1fa3",
+   "delivered_sha256": "b58832c86b4239fbd15ec6ef4847ac59a91ad1e296057e341f102542c234d12b",
    "origin_kind": "experiment",
    "role": "gem-cli",
    "change": "Compared same-named implementations. The measured offline.rs won and supplies this shared module."
@@ -880,7 +880,7 @@
    "destination": "crates/gem-matrix-proof/src/lib.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-matrix-proof/src/lib.rs",
    "source_sha256": "33cce0f852f5f964a4be2d02027da9ec744c9146f8cf8dc1252942f9ff661f6a",
-   "delivered_sha256": "117721df9de1359f8b5afadc94ebd98a62be0d1cb393ca40831d9fa61c8ad5b8",
+   "delivered_sha256": "e3463ed2d27ccac2374807f2d7d6baddc8a51b4aadb7df1b4563b5c3a5702e0c",
    "origin_kind": "experiment",
    "role": "gem-matrix-proof",
    "change": "Appends a dedicated projection transcript stage for the combined codebook."
@@ -889,7 +889,7 @@
    "destination": "crates/gem-matrix-proof/src/parallel_tests.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-matrix-proof/src/parallel_tests.rs",
    "source_sha256": "77840088362d02e4a95a012f9e4cb13ba8f5fe06d87abb591f4df26fb166dfa4",
-   "delivered_sha256": "77840088362d02e4a95a012f9e4cb13ba8f5fe06d87abb591f4df26fb166dfa4",
+   "delivered_sha256": "dda2f87a6857756344bad643bb4043e157d41bf10c8a5f0fc56edfee9daa6303",
    "origin_kind": "experiment",
    "role": "gem-matrix-proof",
    "change": "Copied verbatim."
@@ -1159,7 +1159,7 @@
    "destination": "scripts/artifact/origin.py",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/origin.py",
    "source_sha256": "f32bad6fe98a5b2b902470c0ac5d047552872c5b36379169449427d6713d4b69",
-   "delivered_sha256": "4b91b050b28c2bb80aaae20adecb2e8841cdf149f2f2887131f7817b7ec06f49",
+   "delivered_sha256": "e68c0409d508b2c8683ef1066b620d27e6673eab44b45742631601652d787194",
    "origin_kind": "experiment",
    "role": "artifact",
    "change": "New per-run state, selectable bind and peer, ephemeral port and fresh credentials; preserved TLS 1.3 and per-visit receipts. Serves signed unified layout packets for each scope."
@@ -2077,7 +2077,7 @@
    "destination": "crates/e2e-benchmark/reference.rs",
    "source": "experiments/lotte-fullquery-five-current-20261122-csr35/reference.rs",
    "source_sha256": "4bd67034088e9fc78c5da53b266e4b2bcd08bcf7d4471671b7921f85cc80e60d",
-   "delivered_sha256": "7de56030da6534f62737333bf410470b672128434421623aba17e7a4677bce04",
+   "delivered_sha256": "667e5e2187704e2082a1bccc0de8919537d05dd3faadaf9331f07fbb73a9cd59",
    "origin_kind": "experiment",
    "role": "native reference",
    "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Handles empty-entry queries using the complete native codebook scores."
@@ -49777,7 +49777,7 @@
    "destination": "crates/e2e-benchmark/lib.rs",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "38a1fa8633abf3daaf4e42ae28eac49d99090f4fc2287cdd9811a6ab4554ba84",
+   "delivered_sha256": "1c6aeaec9f8aa00386d59bf12bcb7c3660c7695c03fb9b7edb10d58105e88ceb",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy."
@@ -49786,7 +49786,7 @@
    "destination": "crates/e2e-benchmark/prepare.rs",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "6999ef900c89f2f73e2cf5032e3c47a9546fc635480b3e69223acf1f6b32754e",
+   "delivered_sha256": "5dd1762314d76b2bccdedc69a2fd9983f36d334ebd07108f6594aa9e3e8987e3",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy."
@@ -49822,7 +49822,7 @@
    "destination": "scripts/artifact/audit.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "2cb70a33b5d0cb1d8138ff0629b4543d9a3d84b004452ce6a7b68cac8434c1c2",
+   "delivered_sha256": "0f3763b544907acc0d2ab8407eed3a38602bc63c191ddef470819cf1d467a5aa",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt. Audits shared proof counts, authenticating material and table byte accounting. Recognizes the exact historical plan height map while checking actual request heights."
@@ -49840,7 +49840,7 @@
    "destination": "scripts/artifact/data.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "b163973caf33f85cc07c92ce00749120c27994c8ef0913a194a4b75efa843d86",
+   "delivered_sha256": "bec4516c10a75040adee35d16a574b3a8babdb07498933e2ca7fb2a720e19f96",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix. Builds and republishes missing unified layout catalogs. Checks the signed directory header and the root-named postings file before reusing the postings layout. Detects separate-codebook checkpoints and recovers partially copied material."
@@ -49858,7 +49858,7 @@
    "destination": "scripts/artifact/run.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "fa3ed9b94394a7d4f47552c9ecf601152de29e3b5adfd4fd9aaf97cfef04ce48",
+   "delivered_sha256": "8c4bdbe23c94d1435af1420b3515182d17245cbb596204f60bdeaabc5acdc0d3",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Creates unified plans with the same native query order and repetition settings. Records the signed active heights in new unified plans."
@@ -49867,7 +49867,7 @@
    "destination": "scripts/artifact.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "6baa7e90f950c5ebb24be12eb32d03849e894cf9fbcb80c1e9565f45074bb53f",
+   "delivered_sha256": "68595b4ddf11abd09aa3069d63f6cda0f8b133d9e7cc9368913679bb34f7412b",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Upgrades prepared datasets and checks the new block-request pin against the publication. Defaults to unified comparisons and runs the corresponding fixture verifier."
@@ -50380,7 +50380,7 @@
    "destination": "README.md",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "56ea804c48ae7824ff2046d31ff990d12522eff6b315ce8d3a5bde636199b575",
+   "delivered_sha256": "d156b8d056bb2477b2036799d4805f2dc94f452a33383f274c4f19626258280a",
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
    "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names. Documents the v2 combined codebook, diagnostic scopes, migration and v1 archive. Links to the 512-query Block v1/v2 controlled comparison."
@@ -50389,7 +50389,7 @@
    "destination": "config.toml",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "2dff76eb3db930a6335ce8e8cb674f1461c90af3bf0bb77d48149ee9286ef424",
+   "delivered_sha256": "f471f79fc32747a7a1630f7bad05ac826f2d1833cadc770d6462425eb4e7f66e",
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
    "change": "Created for this copy."
@@ -50452,7 +50452,7 @@
    "destination": "crates/authentication/src/unified.rs",
    "source": "Auth-GEM unified document trees",
    "source_sha256": null,
-   "delivered_sha256": "b1a828ab11ac4731d8c95531fe898daecca8be66e36936e3f70f28a910938386",
+   "delivered_sha256": "7c19ef8482ae5661bb74d6700b6aa86a34313ebaa167014ac82b4b385fe0e4bd",
    "origin_kind": "new",
    "role": "authentication",
    "change": "Signs layout manifests and builds method-specific binary document trees. Signs v2 with a common codebook pin for both logical stages."
@@ -50497,7 +50497,7 @@
    "destination": "crates/authentication/src/joint_codebook.rs",
    "source": "Auth-GEM combined Block codebook",
    "source_sha256": null,
-   "delivered_sha256": "7fb327e3dcb7bee98b62afddee5024fb2d251b2e446cd5fc760b9f4253c953ec",
+   "delivered_sha256": "5dc5c923df12bd6da6b8b1465927cc9d95de5263c66c5c39aec94317911db7e6",
    "origin_kind": "new",
    "role": "authentication",
    "change": "Builds signed ordered material, checks stored commitments and partitions score rows at the signed boundary."
@@ -50546,6 +50546,33 @@
    "origin_kind": "new",
    "role": "release documentation",
    "change": "Provides review scope, protocol invariants, repeatable checks and reporting instructions for the four current authentication methods."
+  },
+  {
+   "destination": "crates/gem-auth-scheme-v3/src/population_source.rs",
+   "source": "Auth-GEM MS MARCO first-million adaptation",
+   "source_sha256": null,
+   "delivered_sha256": "283d09a2b70ed5d7ed2f11e4fb6bd684eff7d46deaeee61e61e15b5e477afa26",
+   "origin_kind": "new",
+   "role": "authentication",
+   "change": "Checks the signed indexed source and fixed or variable query lengths for the four population layouts."
+  },
+  {
+   "destination": "docs/msmarco-materials.md",
+   "source": "Auth-GEM MS MARCO first-million adaptation",
+   "source_sha256": null,
+   "delivered_sha256": "558b7ac02b89208e9db75051f9c76db47791fb3e5569fc41578d05016c7a040b",
+   "origin_kind": "new",
+   "role": "release documentation",
+   "change": "Documents MS MARCO dataset preparation, owner materials, independent replay and public restore."
+  },
+  {
+   "destination": "scripts/artifact/msmarco.py",
+   "source": "Auth-GEM MS MARCO first-million adaptation",
+   "source_sha256": null,
+   "delivered_sha256": "a3d98d1cef7f577da6b772d5428ee1613356d0da0f2d4335d043031e5bdb5339",
+   "origin_kind": "new",
+   "role": "dataset adapter",
+   "change": "Imports pinned first-million indexes, binds original query IDs and document shards, and restores verified public releases."
   }
  ],
  "source_updates": [

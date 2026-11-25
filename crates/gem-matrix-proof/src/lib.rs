@@ -64,8 +64,9 @@ static PUBLIC_GENERATORS: OnceLock<PublicGeneratorCache> = OnceLock::new();
 /// Cache immutable points and encodings; coefficients remain request-specific.
 pub fn prepare_projection_generators_v1(n: usize) -> Result<Arc<SpringLinearPublicInputs>> {
     let cache = PUBLIC_GENERATORS.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut lock = cache.lock().map_err(proof_error)?;
-    if let Some(inputs) = lock.get(&n) {
+    // Construct cold entries outside the mutex. Both builders can schedule Rayon
+    // work, including when the callers themselves occupy the Rayon pool.
+    if let Some(inputs) = cache.lock().map_err(proof_error)?.get(&n) {
         return Ok(Arc::clone(inputs));
     }
     let g = generators_v1(n)?;
@@ -79,8 +80,8 @@ pub fn prepare_projection_generators_v1(n: usize) -> Result<Arc<SpringLinearPubl
         )
         .map_err(proof_error)?,
     );
-    lock.insert(n, Arc::clone(&template));
-    Ok(template)
+    let mut lock = cache.lock().map_err(proof_error)?;
+    Ok(Arc::clone(lock.entry(n).or_insert(template)))
 }
 fn proof_error(e: impl std::fmt::Display) -> GemError {
     GemError::InvalidMatrixProof(e.to_string())
@@ -125,13 +126,12 @@ pub fn generators_v1(n: usize) -> Result<Arc<Vec<RistrettoPoint>>> {
         return Err(GemError::FrameTooLarge);
     }
     let cache = GENERATORS.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut lock = cache.lock().map_err(proof_error)?;
-    if let Some(g) = lock.get(&n) {
+    if let Some(g) = cache.lock().map_err(proof_error)?.get(&n) {
         return Ok(Arc::clone(g));
     }
     let g = Arc::new(spring_generators(n));
-    lock.insert(n, Arc::clone(&g));
-    Ok(g)
+    let mut lock = cache.lock().map_err(proof_error)?;
+    Ok(Arc::clone(lock.entry(n).or_insert(g)))
 }
 pub fn commit_scalars_v1(a: &[Scalar]) -> Result<[u8; 32]> {
     let g = generators_v1(a.len())?;

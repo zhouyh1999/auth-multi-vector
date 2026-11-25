@@ -19,6 +19,11 @@ def plan_for(dataset, label):
         require(label == 'sample', 'sample requires sample plan')
         plan = read(fixtures / 'smoke-plan.json')
         plan.update(label=label, ids=[0])
+    elif dataset in ('msmarco128','msmarco1024'):
+        require(label in ('smoke','prefix512','full'), 'MS MARCO plan')
+        plan = read(fixtures / 'full-plan.json')
+        ids = [0,218,1731] if label == 'smoke' else list(range(512 if label == 'prefix512' else 6980))
+        plan.update(label=label, ids=ids, stages=[3], repeats=1, warmups=0)
     elif label == 'prefix512':
         plan = read(fixtures / 'full-plan.json')
         plan.update(label=label, ids=plan['ids'][:512], stages=[3], repeats=1, warmups=0)
@@ -40,7 +45,7 @@ def benchmark(dataset, data, plan):
     print(run, flush=True)
     with (run / 'origin.log').open('w') as log:
         proc = subprocess.Popen([sys.executable, ROOT / 'scripts/artifact/origin.py', origin,
-                                 data / 'public'], stdout=log, stderr=subprocess.STDOUT)
+                                 data / 'public', '--dataset', dataset], stdout=log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 30
             while not (origin / 'connection.json').is_file():
