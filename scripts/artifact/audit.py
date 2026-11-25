@@ -23,7 +23,14 @@ def audit(dataset, work, run, *, recorded_binary=None):
     require(all(len(value) == (160 if method == 'block_postings' else 128)
                 for method, value in pins.items()), 'pin set')
 
-    require(plan == plan_for(dataset, plan['label']), 'plan order or policy changed')
+    expected_plan = plan_for(dataset, plan['label'])
+    if unified:
+        # Earlier unified runners inherited the frozen height map for policies 0/1/2/5.
+        # Their actual per-request heights are still checked below against the published pins.
+        legacy_heights = plan_for(dataset, plan['label'].removeprefix('unified-'))['heights']
+        if plan['heights'] == legacy_heights:
+            expected_plan['heights'] = legacy_heights
+    require(plan == expected_plan, 'plan order or policy changed')
     records = run / 'records'
     ident = read(records / 'identity.json')
     require(ident['binary'] == expected_binary and ident['plan'] == digest(run / 'plan.json'),

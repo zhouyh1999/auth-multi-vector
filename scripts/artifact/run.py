@@ -12,7 +12,8 @@ from .common import CONFIG, ROOT, UNIFIED_CODES, execute, output, read, require,
 def plan_for(dataset, label):
     if label.startswith('unified-'):
         plan = plan_for(dataset, label.removeprefix('unified-'))
-        return dict(plan, label=label, policies=list(UNIFIED_CODES))
+        heights = {str(code): [8,8,128] if code in (15,16) else [1,1,1] for code in UNIFIED_CODES}
+        return dict(plan, label=label, policies=list(UNIFIED_CODES), heights=heights)
     fixtures = within(CONFIG['paths']['fixtures'])
     if dataset == 'sample':
         require(label == 'sample', 'sample requires sample plan')

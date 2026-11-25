@@ -49822,10 +49822,10 @@
    "destination": "scripts/artifact/audit.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "14bd640df6d7fd4da4c2ce3c1d536e2a107b5920463daec941859e19464ce303",
+   "delivered_sha256": "2cb70a33b5d0cb1d8138ff0629b4543d9a3d84b004452ce6a7b68cac8434c1c2",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt. Audits shared proof counts, authenticating material and table byte accounting."
+   "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt. Audits shared proof counts, authenticating material and table byte accounting. Recognizes the exact historical plan height map while checking actual request heights."
   },
   {
    "destination": "scripts/artifact/common.py",
@@ -49858,10 +49858,10 @@
    "destination": "scripts/artifact/run.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "2d1c3d63e3e2f049fdd4d9b39add0aa86dbf1f0a12358f4c86dd5ec3b9971b3f",
+   "delivered_sha256": "fa3ed9b94394a7d4f47552c9ecf601152de29e3b5adfd4fd9aaf97cfef04ce48",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Creates unified plans with the same native query order and repetition settings."
+   "change": "Created for this copy. Creates unified plans with the same native query order and repetition settings. Records the signed active heights in new unified plans."
   },
   {
    "destination": "scripts/artifact.py",
@@ -49885,10 +49885,10 @@
    "destination": "scripts/tests/test_artifact.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "b24a4f617f2ea69796ff8dfc60a9a2104cd199ea09c5148ae596929fd2321a70",
+   "delivered_sha256": "19944c7ecf4de18f6d4422cff291cd7927be5a1a5e9cd1026d098e0f1f0e4d05",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Checks parity between legacy and unified prefix plan settings."
+   "change": "Created for this copy. Checks parity between legacy and unified prefix plan settings. Checks the published v2 plan height map for all four methods."
   },
   {
    "destination": "scripts/tests/test_preparation.py",
