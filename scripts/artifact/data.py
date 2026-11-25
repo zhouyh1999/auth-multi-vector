@@ -3,8 +3,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 
 from .common import CONFIG, UNIFIED_METHODS, check_files, digest, execute, read, require, within, write
+
+# Fixed-width bincode fields of the signed v1 directory: version, source, counts, postings root.
+POSTINGS_DIRECTORY_HEADER = struct.Struct('<I32sII32s')
 
 
 def catalog(dataset):
@@ -72,7 +76,20 @@ def has_layout_catalog(bundles, method):
         return False
     roots = pins.read_bytes()
     expected = 160 if method == 'block_postings' else 128
-    return len(roots) == expected and (bundles / f'document-{roots[96:128].hex()}.tree').is_file()
+    if len(roots) != expected or not (bundles / f'document-{roots[96:128].hex()}.tree').is_file():
+        return False
+    if method != 'block_postings':
+        return True
+    posting_root = roots[128:160]
+    directory = bundles / 'cluster-postings-v1.directory'
+    if not directory.is_file() or not (bundles / f'cluster-postings-{posting_root.hex()}.bin').is_file():
+        return False
+    with directory.open('rb') as stream:
+        header = stream.read(POSTINGS_DIRECTORY_HEADER.size)
+    if len(header) != POSTINGS_DIRECTORY_HEADER.size:
+        return False
+    version, source, _, _, root = POSTINGS_DIRECTORY_HEADER.unpack(header)
+    return version == 1 and source == roots[:32] and root == posting_root
 
 
 def publish_bundles(work, *, reuse_catalog=False):

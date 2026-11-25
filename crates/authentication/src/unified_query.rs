@@ -506,7 +506,7 @@ fn receive(
         );
         let fine = books.pop().context("fine book")?;
         let coarse = books.pop().context("coarse book")?;
-        let tables = FixedMetricTablesV3::from_tables(
+        let tables = FixedMetricTablesV3::from_complete_tables(
             &coarse,
             fine,
             base.fine_count as usize,

@@ -29,19 +29,45 @@ impl FixedMetricTablesV3 {
         query: &FixedQueryV3,
         entries: &[Option<u32>],
     ) -> Result<Self> {
+        Self::for_replay(coarse, fine, fine_count, query, entries, false)
+    }
+
+    /// Full-query callers compute or verify both score tables, even if none of the selected clusters has an entry.
+    pub fn from_complete_tables(
+        coarse: &[Similarity],
+        fine: Vec<Similarity>,
+        fine_count: usize,
+        query: &FixedQueryV3,
+        entries: &[Option<u32>],
+    ) -> Result<Self> {
+        Self::for_replay(coarse, fine, fine_count, query, entries, true)
+    }
+
+    fn for_replay(
+        coarse: &[Similarity],
+        fine: Vec<Similarity>,
+        fine_count: usize,
+        query: &FixedQueryV3,
+        entries: &[Option<u32>],
+        complete: bool,
+    ) -> Result<Self> {
         query.validate()?;
         let selected = select_fixed_clusters_v3(coarse, query, entries.len())?;
         let needed = selected.iter().any(|&c| entries[c as usize].is_some());
-        if fine_count == 0
-            || (needed && fine.len() != fine_count * usize::from(query.source.token_count))
-            || (!needed && !fine.is_empty())
-        {
+        let expected = if complete || needed {
+            fine_count
+                .checked_mul(usize::from(query.source.token_count))
+                .ok_or(GemError::InvalidManifest)?
+        } else {
+            0
+        };
+        if fine_count == 0 || fine.len() != expected {
             return Err(GemError::InvalidManifest);
         }
         Ok(Self {
             selected,
             fine_count,
-            scores: fine,
+            scores: if needed { fine } else { Vec::new() },
         })
     }
     pub fn selected_clusters(&self) -> &[u32] {

@@ -287,7 +287,8 @@ impl PopulationService {
         let coarse = &self.books[0].work.matrices[0].2;
         let fine = &self.books[1].work.matrices[0];
         let entries = &self.source.index.cluster_entries;
-        let tables = FixedMetricTablesV3::from_tables(coarse, fine.2.clone(), fine.1, q, entries)?;
+        let tables =
+            FixedMetricTablesV3::from_complete_tables(coarse, fine.2.clone(), fine.1, q, entries)?;
         Ok(replay_fixed_search_v3(
             &self.source.index,
             entries,

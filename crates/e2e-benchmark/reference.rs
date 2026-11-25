@@ -46,7 +46,7 @@ fn main() -> Result<()> {
         let q = CompactQueryV3::new(query.clone())?;
         let coarse = fixed_similarity_table_v3(&q, &s.coarse_fixed)?;
         let fine = fixed_similarity_table_v3(&q, &s.fine_fixed)?;
-        let tables = FixedMetricTablesV3::from_tables(
+        let tables = FixedMetricTablesV3::from_complete_tables(
             &coarse,
             fine,
             s.fine_fixed.len() / 128,

@@ -187,10 +187,10 @@
    "destination": "crates/authentication/src/population_serve.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/population_serve.rs",
    "source_sha256": "6559cf0acc9bc3d99895771a41077dc78761699f36d2aad9c3167cc37761e735",
-   "delivered_sha256": "5447d6f0b19f231161975387ca49408cfbbd69002b1ce10641d3b7efcf74262a",
+   "delivered_sha256": "311e543918601a49772b5febb2f11f886334cdeb2f9701fc5b1c8bf52a0a0a3e",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts. Serves selected cluster lists with a shared path, opens scored documents and itemizes the wire cost. Loads layout-specific document trees and their selective disclosure inputs."
+   "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts. Serves selected cluster lists with a shared path, opens scored documents and itemizes the wire cost. Loads layout-specific document trees and their selective disclosure inputs. Replays full codebook scores for queries with or without selected graph entries."
   },
   {
    "destination": "crates/authentication/src/power_aggregation.rs",
@@ -1015,10 +1015,10 @@
    "destination": "crates/gem-search/src/v3/fixed.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-search/src/v3/fixed.rs",
    "source_sha256": "24d27deeb536260a365eae6ee1c6675f1bac2a9842e54a4cae155da9945cc1a2",
-   "delivered_sha256": "24d27deeb536260a365eae6ee1c6675f1bac2a9842e54a4cae155da9945cc1a2",
+   "delivered_sha256": "0811f5c670e77f6079efc6abefbcb2d9478f45a23c98f4cd0c8875dc33bbec21",
    "origin_kind": "experiment",
    "role": "gem-search",
-   "change": "Copied verbatim."
+   "change": "Validates complete codebook score tables and uses an empty fine table for replay when every selected cluster has no entry."
   },
   {
    "destination": "crates/gem-search/src/v3/graph.rs",
@@ -2077,10 +2077,10 @@
    "destination": "crates/e2e-benchmark/reference.rs",
    "source": "experiments/lotte-fullquery-five-current-20261122-csr35/reference.rs",
    "source_sha256": "4bd67034088e9fc78c5da53b266e4b2bcd08bcf7d4471671b7921f85cc80e60d",
-   "delivered_sha256": "3a9c54bdbd8bc46de97d0d54cbc620179afa221bc10417ef93687a735e7c5695",
+   "delivered_sha256": "7de56030da6534f62737333bf410470b672128434421623aba17e7a4677bce04",
    "origin_kind": "experiment",
    "role": "native reference",
-   "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract."
+   "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Handles empty-entry queries using the complete native codebook scores."
   },
   {
    "destination": "tools/verify_frozen_sample.py",
@@ -49840,10 +49840,10 @@
    "destination": "scripts/artifact/data.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "ad398ddc338bc0716e5a89501fdc45789aa9150cd2e5b5f8efbbd97d2895a4b0",
+   "delivered_sha256": "062d19ba1f9f95d95833786ea520c271a0187dfc3f996221fdf9e97b2244bb60",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix. Builds and republishes missing unified layout catalogs."
+   "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix. Builds and republishes missing unified layout catalogs. Checks the signed directory header and the root-named postings file before reusing the postings layout."
   },
   {
    "destination": "scripts/artifact/report.py",
@@ -49894,10 +49894,10 @@
    "destination": "scripts/tests/test_preparation.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "0c4bc5767ff752c5734e1cfbcec4aaab635cd77a90ae4eb6d818e8def343e296",
+   "delivered_sha256": "feb68eeb240a2d30af3eab6ae19698e2aa02bd8b143afdf8d39177b754281616",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy. Exercises deterministic unified roots and recovery from a missing document tree."
+   "change": "Created for this copy. Exercises deterministic unified roots and recovery from a missing document tree. Checks empty full queries and recovery from missing postings files through all four layouts."
   },
   {
    "destination": "tools/check_native.py",
@@ -50461,10 +50461,10 @@
    "destination": "crates/authentication/src/unified_query.rs",
    "source": "Auth-GEM unified document trees",
    "source_sha256": null,
-   "delivered_sha256": "1b6cd4494815d042d45e9cea484bc5acee98dd3365472de07fae7cd36c52da99",
+   "delivered_sha256": "28e988e195bdf8401fa9c08ddfa152cad9b2790fdd27c410c606fb79ec54d291",
    "origin_kind": "new",
    "role": "authentication",
-   "change": "Generates and verifies selectively opened unified responses in all four query scopes."
+   "change": "Generates and verifies selectively opened unified responses in all four query scopes. Uses both verified codebook score tables to replay full queries, including those with no selected graph entry."
   },
   {
    "destination": "crates/authentication/src/unified_regression.rs",
