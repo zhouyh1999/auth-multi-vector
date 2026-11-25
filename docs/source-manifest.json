@@ -50537,6 +50537,15 @@
    "origin_kind": "new",
    "role": "experimental evidence",
    "change": "CSR35 first-visit records, public manifests, cross-version checks, calibration and measurement adapters."
+  },
+  {
+   "destination": "docs/code-review-handoff.md",
+   "source": "Auth-GEM code review handoff",
+   "source_sha256": null,
+   "delivered_sha256": "66e5e3a0f5c03fc2422e6c0ee64a11072d55508f05cecb981ba47bc46b1e0b83",
+   "origin_kind": "new",
+   "role": "release documentation",
+   "change": "Provides review scope, protocol invariants, repeatable checks and reporting instructions for the four current authentication methods."
   }
  ],
  "source_updates": [
