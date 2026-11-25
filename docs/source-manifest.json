@@ -50065,10 +50065,10 @@
    "destination": "dataset/sample/README.md",
    "source": "CC0-1.0 synthetic fixed-point GEM input constructed for this package",
    "source_sha256": null,
-   "delivered_sha256": "1c15cb79360456f8b79d8e5caa5a9c27fb0f9acbd6d383b160fee1990f958c16",
+   "delivered_sha256": "25d0e0f7d372f03536ad5162c101777e155987aeb4cd035637913012eb24a26d",
    "origin_kind": "new",
    "role": "Sample input, format or expected answer",
-   "change": "Created for this copy."
+   "change": "Created for this copy. Describes the coarse/fine boundary and zero padding in the v2 sample."
   },
   {
    "destination": "dataset/sample/runner.json",
@@ -50380,10 +50380,10 @@
    "destination": "README.md",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "e3164ad576c9e1ad7ceca406336ba898579c499a480970a0eb498a0eb59ff008",
+   "delivered_sha256": "56ea804c48ae7824ff2046d31ff990d12522eff6b315ce8d3a5bde636199b575",
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
-   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names. Documents the v2 combined codebook, diagnostic scopes, migration and v1 archive."
+   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names. Documents the v2 combined codebook, diagnostic scopes, migration and v1 archive. Links to the 512-query Block v1/v2 controlled comparison."
   },
   {
    "destination": "config.toml",
@@ -50479,10 +50479,10 @@
    "destination": "docs/unified-document-tree-plan.md",
    "source": "Auth-GEM unified document trees",
    "source_sha256": null,
-   "delivered_sha256": "f552d6b60e85ff3290afd17fa04d3c7463c8806c7ce12cb13491f25e190ff899",
+   "delivered_sha256": "57d10b9c99b5ff4b92fd5bf1fd6eeefad3b6065f8959f5ab2123613f76db9bd0",
    "origin_kind": "new",
    "role": "design and implementation plan",
-   "change": "Specifies leaf layouts, selective disclosure, versioning, verification and acceptance."
+   "change": "Specifies leaf layouts, selective disclosure, versioning, verification and acceptance. Identifies the archived split-codebook plan and links to v2."
   },
   {
    "destination": "docs/evidence/unified-document-trees.json",
@@ -50501,6 +50501,42 @@
    "origin_kind": "new",
    "role": "authentication",
    "change": "Builds signed ordered material, checks stored commitments and partitions score rows at the signed boundary."
+  },
+  {
+   "destination": "docs/block-codebook-v2.md",
+   "source": "Auth-GEM combined Block codebook",
+   "source_sha256": null,
+   "delivered_sha256": "4cf066304aca3cb87eef4f008a17d1e5f6a5399966fb0f64013e219b4bb09184",
+   "origin_kind": "new",
+   "role": "release documentation",
+   "change": "Reports Block v2 heights, wire changes, paired production timings and correctness checks."
+  },
+  {
+   "destination": "tools/verify_block_codebook_upgrade.py",
+   "source": "Auth-GEM combined Block codebook",
+   "source_sha256": null,
+   "delivered_sha256": "32df442a89f0149191f213291ddf0051d11d144ab6f2ac9e698fba7488dbdd6f",
+   "origin_kind": "new",
+   "role": "verification",
+   "change": "Audits the shared-codebook benchmark, native results, signed pins, receipts and calibrated height."
+  },
+  {
+   "destination": "docs/evidence/block-codebook-v2.json",
+   "source": "Auth-GEM combined Block codebook",
+   "source_sha256": null,
+   "delivered_sha256": "3a906f91f37f0fc64b831b5d95d04c86179652e74bf634f5500e330fab8a0995",
+   "origin_kind": "new",
+   "role": "experimental results",
+   "change": "Deterministically recomputed benchmark statistics and acceptance summary."
+  },
+  {
+   "destination": "docs/evidence/block-codebook-v2.zip",
+   "source": "Auth-GEM combined Block codebook",
+   "source_sha256": null,
+   "delivered_sha256": "a779f78daa36881a0948ae8cfcbd765916874accbd5a2a50d88a69cf02140a34",
+   "origin_kind": "new",
+   "role": "experimental evidence",
+   "change": "CSR35 first-visit records, public manifests, cross-version checks, calibration and measurement adapters."
   }
  ],
  "source_updates": [

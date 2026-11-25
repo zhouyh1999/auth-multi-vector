@@ -80,6 +80,8 @@ Raw 在客户端从两本码本的坐标重算，VIDA 对每本码本按查询 t
 
 已有数据直接运行常规 `benchmark` 即可从 v1 重新签发两个 Block 布局。也可依次运行 `bundle-owner DATA DATA/bundles` 和 `first-visit publish DATA/bundles DATA/public`。两个 Block 布局共用 `bundles/codebook-<根>.bin`，原有文档材料、文档树根及簇倒排根继续使用。首次访问通过 TLS 获取本次布局的签名清单。
 
+[512 条真实查询的新旧 Block 实测及块高选择](docs/block-codebook-v2.md)
+
 ### 归档的两个分开证明的 Block 布局
 
 Git 标签 `archive/block-separate-codebooks-v1` 指向提交 `e20bde8`，保存了基础版和簇倒排版原有的粗 8、细 32、精排 128 实现及验证器。要复现旧结果或验证 v1 VO，可执行 `git worktree add --detach ../auth-gem-block-v1 archive/block-separate-codebooks-v1`，在该工作树用同一份源数据独立准备和运行。常用名称和线路值沿用上表，签名布局版本和摘要区分新旧协议。[v1 文档树设计](docs/unified-document-tree-plan.md) · [v1 验收记录](docs/evidence/unified-document-trees.json)

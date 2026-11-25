@@ -1,0 +1,165 @@
+{
+  "queries": 512,
+  "transactions": 2048,
+  "matched_tls_receipts": 2048,
+  "host": {
+    "host": "csr35",
+    "cpu_affinity": "0-15",
+    "threads": 16,
+    "bandwidth_mbps": 300,
+    "old_commit": "e20bde89b37afa6c4be8de9be76ba20e871ca908",
+    "new_commit": "ac56e5bc1c0696ffeb7d3647eb6a8d1a8066b5ec",
+    "added_rtt_ms": 0,
+    "tcp_chunk_bytes": 65536,
+    "cpu": "AMD EPYC 7313 16-Core Processor",
+    "frozen_v1_binary": "d38c95eda9c45f8ddf696021fd23d8329ecedaa1f053eb344ca4b814fc977a59",
+    "production_v2_binary": "5fcbe92825a8dd406527de03bdc8c2a1740df5d3b706c5e7b71503b24ce87722"
+  },
+  "source_files_verified": {
+    "old": 115,
+    "new": 116
+  },
+  "other_runner_samples": 0,
+  "total_socket_samples": 300,
+  "sample_rejections": {
+    "raw_unified": 13,
+    "vida_per_token_unified": 14,
+    "block_base": 23,
+    "block_postings": 25
+  },
+  "cargo_default": [
+    142,
+    0,
+    4
+  ],
+  "extended_passed": 3,
+  "python_tests": 6,
+  "sample_requests": 16,
+  "lotte_smoke_requests": 32,
+  "fresh_v2_plan_requests": 16,
+  "per_layout_cross_version_rejections": 8,
+  "plan_metadata_commit": "1e0e2d645e66e66668b90db7f7a40289e03be679",
+  "height_calibration_mean_ms": {
+    "initial": {
+      "8": 208.49505862499998,
+      "16": 221.89102483333332,
+      "32": 234.04642820833334,
+      "64": 269.330940625
+    },
+    "refined": {
+      "2": 234.46420883333332,
+      "4": 219.79522924999998,
+      "6": 225.86757595833333,
+      "8": 216.86077620833333,
+      "12": 231.71754375,
+      "16": 230.43290324999998
+    }
+  },
+  "lotte_input_files_verified": 900,
+  "input_archive_sha256": "a779f78daa36881a0948ae8cfcbd765916874accbd5a2a50d88a69cf02140a34",
+  "comparison": {
+    "block_base": {
+      "means": {
+        "old": {
+          "measured_e2e_ms": 1557.622678798828,
+          "server_wall_ms": 396.2416041308594,
+          "client_wall_ms": 262.03208603320314,
+          "measured_tcp_ms": 896.9697719199219,
+          "transaction_wall_ms": 660.6529068789063,
+          "modeled_e2e_ms": 1554.3104833372395,
+          "response_bytes": 33495657.1171875
+        },
+        "new": {
+          "measured_e2e_ms": 1497.5634774511718,
+          "server_wall_ms": 353.2673491816406,
+          "client_wall_ms": 242.92492146484375,
+          "measured_tcp_ms": 899.0246196855469,
+          "transaction_wall_ms": 598.538857765625,
+          "modeled_e2e_ms": 1494.683340890625,
+          "response_bytes": 33588916.1171875
+        }
+      },
+      "mean_saved_ms": 60.05920134765625,
+      "percent_saved": 3.8558247876803726,
+      "wins": 493,
+      "ties": 0,
+      "paired_95_ms": [
+        57.52215374609374,
+        62.46645325195312
+      ],
+      "added_response_bytes": 93259,
+      "wire_deltas_bytes": {
+        "aggregated_claim_bytes": 0,
+        "ipa_argument_bytes": -864,
+        "merkle_or_other_auth_path_bytes": 0,
+        "projection_or_direct_opening_bytes": -4096,
+        "raw_coordinate_bytes": 0,
+        "row_or_block_commitment_bytes": 98304,
+        "similarity_table_bytes": 0,
+        "structure_metadata_and_framing_bytes": -85
+      },
+      "previously_published_modeled_ms": 1510.283912733724,
+      "p95_ms": {
+        "old": 1750.6755082,
+        "new": 1689.98637205
+      },
+      "excluding_eight_tuning_queries": {
+        "queries": 504,
+        "mean_saved_ms": 60.258309438492056,
+        "wins": 486
+      }
+    },
+    "block_postings": {
+      "means": {
+        "old": {
+          "measured_e2e_ms": 1415.1761499453125,
+          "server_wall_ms": 379.762600234375,
+          "client_wall_ms": 226.2429451113281,
+          "measured_tcp_ms": 806.8320178730469,
+          "transaction_wall_ms": 608.3441320722657,
+          "modeled_e2e_ms": 1412.8648970201823,
+          "response_bytes": 30153026.685546875
+        },
+        "new": {
+          "measured_e2e_ms": 1353.8471071660156,
+          "server_wall_ms": 335.07271094335937,
+          "client_wall_ms": 207.3721056875,
+          "measured_tcp_ms": 809.0796720273437,
+          "transaction_wall_ms": 544.7674351386719,
+          "modeled_e2e_ms": 1351.7751067532552,
+          "response_bytes": 30246285.685546875
+        }
+      },
+      "mean_saved_ms": 61.32904277929687,
+      "percent_saved": 4.333668482306379,
+      "wins": 503,
+      "ties": 0,
+      "paired_95_ms": [
+        59.03567663476562,
+        63.61645481054685
+      ],
+      "added_response_bytes": 93259,
+      "wire_deltas_bytes": {
+        "aggregated_claim_bytes": 0,
+        "cluster_postings_bytes": 0,
+        "ipa_argument_bytes": -864,
+        "merkle_or_other_auth_path_bytes": 0,
+        "projection_or_direct_opening_bytes": -4096,
+        "raw_coordinate_bytes": 0,
+        "row_or_block_commitment_bytes": 98304,
+        "similarity_table_bytes": 0,
+        "structure_metadata_and_framing_bytes": -85
+      },
+      "previously_published_modeled_ms": 1375.2357656373697,
+      "p95_ms": {
+        "old": 1613.9794445999996,
+        "new": 1555.7214665000001
+      },
+      "excluding_eight_tuning_queries": {
+        "queries": 504,
+        "mean_saved_ms": 61.3194147063492,
+        "wins": 495
+      }
+    }
+  }
+}
