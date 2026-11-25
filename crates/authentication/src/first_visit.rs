@@ -36,6 +36,7 @@ pub(super) struct VisitBundle {
 pub(super) struct VisitTrust {
     pub(super) index: Hash,
     pub(super) stages: [Hash; 3],
+    pub(super) postings: Option<Hash>,
     pub(super) book_sizes: [usize; 2],
 }
 pub(super) fn verify_visit(
@@ -45,7 +46,11 @@ pub(super) fn verify_visit(
     scope: usize,
 ) -> anyhow::Result<VisitTrust> {
     anyhow::ensure!(scope <= 3 && body.len() <= 32768);
-    let packet: VisitBundle = e_decode(body)?;
+    let (packet, postings): (VisitBundle, _) = decode_with_pin(body)?;
+    anyhow::ensure!(
+        postings.is_none() || (policy == BLOCK_POWER_METHOD && scope == 3),
+        "unexpected cluster pin"
+    );
     anyhow::ensure!(packet.source.owner_public_key == keys[0], "index owner key");
     validate_trusted_scheme_snapshot_v3(&packet.source)?;
     let index = packet.source.expected_manifest_digest;
@@ -75,6 +80,7 @@ pub(super) fn verify_visit(
     Ok(VisitTrust {
         index,
         stages,
+        postings,
         book_sizes: [base.coarse_count as usize, base.fine_count as usize],
     })
 }
@@ -86,7 +92,7 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
     std::fs::create_dir_all(out)?;
     let keybytes = std::fs::read(input.join("anchors.bin"))?;
     let keys = visit_keys(&keybytes)?;
-    std::fs::write(out.join("anchors.bin"), keybytes)?;
+    gem_cli::full_snapshot::atomic_bytes(&out.join("anchors.bin"), &keybytes)?;
     for (policy, name) in VISIT_METHODS {
         let (source, auth): (TrustedSchemeSnapshotV3, [EAuth; 3]) =
             e_decode(&std::fs::read(input.join(format!("{name}.bin")))?)?;
@@ -98,10 +104,18 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
             } else {
                 vec![auth[stage].clone()]
             };
-            let bytes = e_encode(&VisitBundle {
-                source: source.clone(),
-                stages,
-            })?;
+            let pin = if policy == BLOCK_POWER_METHOD && stage == 3 {
+                cluster_postings::publication_root(input, &source, keys[1])?
+            } else {
+                None
+            };
+            let bytes = encode_with_pin(
+                &VisitBundle {
+                    source: source.clone(),
+                    stages,
+                },
+                pin,
+            )?;
             let t = verify_visit(&bytes, &keys, policy, stage)?;
             anyhow::ensure!(oracle[..32] == t.index);
             for i in 0..3 {
@@ -109,7 +123,7 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
                     anyhow::ensure!(oracle[32 + 32 * i..64 + 32 * i] == t.stages[i]);
                 }
             }
-            std::fs::write(out.join(format!("{name}.{scope}.bin")), bytes)?;
+            gem_cli::full_snapshot::atomic_bytes(&out.join(format!("{name}.{scope}.bin")), &bytes)?;
         }
     }
     Ok(())

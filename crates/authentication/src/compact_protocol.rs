@@ -11,6 +11,7 @@ pub(super) fn pack_y(matrices: &[(u32, usize, Vec<Similarity>)], m: usize) -> Ve
 }
 pub(super) struct SparseAccess<'a> {
     pub(super) docs: BTreeMap<u32, &'a SchemeDocumentOpeningV3>,
+    pub(super) postings: Option<VerifiedPostings>,
 }
 impl SparseAccess<'_> {
     pub(super) fn doc(&self, id: u32) -> Result<&SchemeDocumentOpeningV3> {
@@ -23,6 +24,21 @@ impl SearchAccessV3 for SparseAccess<'_> {
     }
     fn membership(&self, id: u32) -> Result<&[u32]> {
         Ok(self.doc(id)?.membership.revealed()?)
+    }
+    fn entry_member(&self, id: u32, cluster: u32) -> Result<bool> {
+        match &self.postings {
+            Some(p) => Ok(p.entries.get(&cluster) == Some(&id)),
+            None => Ok(self.membership(id)?.binary_search(&cluster).is_ok()),
+        }
+    }
+    fn neighbor_member(&self, id: u32, selected: &[u32]) -> Result<bool> {
+        match &self.postings {
+            Some(p) => Ok(p.contains(id)),
+            None => Ok(self
+                .membership(id)?
+                .iter()
+                .any(|c| selected.binary_search(c).is_ok())),
+        }
     }
     fn codes(&self, id: u32) -> Result<&[u32]> {
         Ok(self.doc(id)?.codes.revealed()?)

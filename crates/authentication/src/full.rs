@@ -17,9 +17,48 @@ pub(super) struct EFullResponse {
     pub(super) structure: SchemeRetrievalVoV3,
     pub(super) source: TrustedSchemeSnapshotV3,
 }
+// Existing requests/publications end after their self-delimiting bincode body.
+// The extended block protocol appends the 32-byte cluster root pinned by the owner origin.
+pub(super) fn encode_with_pin<T: Serialize>(
+    body: &T,
+    pin: Option<Hash>,
+) -> anyhow::Result<Vec<u8>> {
+    match pin {
+        Some(root) => e_encode(&(body, root)),
+        None => e_encode(body),
+    }
+}
+pub(super) fn decode_with_pin<T: serde::de::DeserializeOwned>(
+    mut bytes: &[u8],
+) -> anyhow::Result<(T, Option<Hash>)> {
+    anyhow::ensure!(bytes.len() as u64 <= E_LIMIT, "wire limit");
+    let body = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .with_limit(E_LIMIT)
+        .deserialize_from(&mut bytes)?;
+    let pin = if bytes.is_empty() {
+        None
+    } else {
+        Some(bytes.try_into()?)
+    };
+    Ok((body, pin))
+}
+pub(super) const FULL_POSTINGS_VERSION: u32 = 2;
+pub(super) fn decode_full_response(
+    bytes: &[u8],
+    postings: bool,
+) -> anyhow::Result<(EFullResponse, Option<ClusterProof>)> {
+    if postings {
+        let (response, proof) = e_decode::<(EFullResponse, ClusterProof)>(bytes)?;
+        Ok((response, Some(proof)))
+    } else {
+        Ok((e_decode(bytes)?, None))
+    }
+}
 pub(super) fn e_source_structure(
     t: &TrustedSchemeSnapshotV3,
     v: &SchemeRetrievalVoV3,
+    postings: bool,
 ) -> anyhow::Result<()> {
     validate_trusted_scheme_snapshot_v3(t)?;
     let base = t.signed.manifest.source();
@@ -49,11 +88,12 @@ pub(super) fn e_source_structure(
                 && meta.token_count <= base.max_doc_tokens,
             "metadata"
         );
-        let membership = d.membership.revealed()?;
-        anyhow::ensure!(
-            !membership.is_empty() && ordered(membership, base.coarse_count),
-            "membership"
-        );
+        match (&d.membership, postings) {
+            (ComponentOpening::Digest(_), true) => {}
+            (ComponentOpening::Revealed(ids), false)
+                if !ids.is_empty() && ordered(ids, base.coarse_count) => {}
+            _ => anyhow::bail!("invalid membership disclosure"),
+        }
         if let ComponentOpening::Revealed(c) = &d.codes {
             anyhow::ensure!(
                 c.len() == usize::from(meta.token_count) && c.iter().all(|&x| x < base.fine_count),
@@ -88,35 +128,41 @@ pub(super) fn e_source_structure(
 }
 pub(super) fn e_full_client_pinned(
     r: &EFullRequest,
-    key: [u8; 32],
-    source_pin: Hash,
-    source_key: [u8; 32],
+    keys: &[[u8; 32]; 2],
+    trust: &VisitTrust,
     caches: &[Option<ECache>],
     bytes: &[u8],
-    pinned: Option<&[Hash; 3]>,
 ) -> anyhow::Result<(Hash, serde_json::Value)> {
     let t = Instant::now();
-    let v: EFullResponse = e_decode(bytes)?;
+    let use_postings = trust.postings.is_some();
+    let (v, proof) = decode_full_response(bytes, use_postings)?;
     anyhow::ensure!(
-        v.version == E_VERSION
+        v.version
+            == (if use_postings {
+                FULL_POSTINGS_VERSION
+            } else {
+                E_VERSION
+            })
+            && (!use_postings || r.method == BLOCK_POWER_METHOD)
             && v.stages.len() == 3
             && v.requests.len() == 3
-            && v.source.expected_manifest_digest == source_pin
-            && v.source.owner_public_key == source_key,
+            && v.source.expected_manifest_digest == trust.index
+            && v.source.owner_public_key == keys[0],
         "full envelope"
     );
     let q = validate_scheme_request_v3(&v.source, &r.request)?;
     let parse_ms = db_ms(t);
     let t = Instant::now();
-    e_source_structure(&v.source, &v.structure)?;
+    e_source_structure(&v.source, &v.structure, use_postings)?;
     let structure_ms = db_ms(t);
     let mut matrices = vec![];
     let mut phase = vec![];
     for i in 0..3 {
         let sr = &v.requests[i];
-        if let Some(roots) = pinned {
-            anyhow::ensure!(sr.snapshot == roots[i], "unexpected campaign owner root");
-        }
+        anyhow::ensure!(
+            sr.snapshot == trust.stages[i],
+            "unexpected campaign owner root"
+        );
         anyhow::ensure!(
             sr.request == r.request
                 && sr.stage == i as u8
@@ -125,7 +171,7 @@ pub(super) fn e_full_client_pinned(
                 && sr.cache == (r.cache && i != 2),
             "stage request mismatch"
         );
-        let (mat, p) = e_client_inner(sr, key, caches[i].as_ref(), &v.stages[i], false)?;
+        let (mat, p) = e_client_inner(sr, keys[1], caches[i].as_ref(), &v.stages[i], false)?;
         matrices.push(mat);
         phase.push(p);
     }
@@ -147,6 +193,10 @@ pub(super) fn e_full_client_pinned(
         entries,
     )?;
     let access = SparseAccess {
+        postings: proof
+            .zip(trust.postings)
+            .map(|(p, pin)| p.verify(pin, keys[1], &v.source, tables.selected_clusters(), entries))
+            .transpose()?,
         docs: v
             .structure
             .documents
@@ -156,14 +206,18 @@ pub(super) fn e_full_client_pinned(
     };
     let execution = replay_fixed_search_v3(&access, entries, &q, &tables)?;
     let u = &execution.component_usage;
+    let opened = if use_postings {
+        &u.codes
+    } else {
+        &u.membership
+    };
     anyhow::ensure!(
         v.structure
             .documents
             .iter()
             .map(|d| d.metadata.doc_id)
-            .collect::<BTreeSet<_>>()
-            == u.membership,
-        "membership disclosure"
+            .eq(opened.iter().copied()),
+        "document disclosure"
     );
     for d in &v.structure.documents {
         anyhow::ensure!(

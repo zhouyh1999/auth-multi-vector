@@ -102,9 +102,8 @@ pub(crate) fn replay_engine_v3<A: SearchAccessV3 + ?Sized, M: ExecutionMetricV3>
     let mut queues = vec![];
     let mut initial: Option<ExecutionNodeV3<M::Score>> = None;
     for &(cluster, entry) in &trace.queue_entries {
-        access.metadata(entry)?;
         usage.membership.insert(entry);
-        if access.membership(entry)?.binary_search(&cluster).is_err() {
+        if !access.entry_member(entry, cluster)? {
             return Err(GemError::InvalidManifest);
         }
         usage.codes.insert(entry);
@@ -157,13 +156,8 @@ pub(crate) fn replay_engine_v3<A: SearchAccessV3 + ?Sized, M: ExecutionMetricV3>
             usage.adjacency.insert(current.doc_id);
             for &neighbor in access.adjacency(current.doc_id)? {
                 trace.membership_examined.push(neighbor);
-                access.metadata(neighbor)?;
                 usage.membership.insert(neighbor);
-                if !access
-                    .membership(neighbor)?
-                    .iter()
-                    .any(|c| selected.binary_search(c).is_ok())
-                {
+                if !access.neighbor_member(neighbor, selected)? {
                     trace.cluster_pruned.push(neighbor);
                     continue;
                 }

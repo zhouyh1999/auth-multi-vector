@@ -6,7 +6,7 @@
 
 ## 从零运行样本
 
-在 Linux x86-64 上解包并进入本目录。验收使用 Oracle Linux 8.10（RHEL 8.10 兼容）、Rust/Cargo 1.91.0、GCC/G++ 8.5、CPython 3.10.21、Bubblewrap 和 iproute。解释器需要 venv、pip 和 TLS 1.3。系统工具链须已就绪，项目及绘图依赖全部随包。下列命令从空的 `artifacts/` 构建 release 和测试目标、离线安装 wheel，然后执行 16 次实际请求和 52 项拒绝测试。
+在 Linux x86-64 上解包并进入本目录。验收使用 Oracle Linux 8.10（RHEL 8.10 兼容）、Rust/Cargo 1.91.0、GCC/G++ 8.5、CPython 3.10.21、Bubblewrap 和 iproute。解释器需要 venv、pip 和 TLS 1.3。系统工具链须已就绪，项目及绘图依赖全部随包。下列命令从空的 `artifacts/` 构建 release 和测试目标、离线安装 wheel，然后执行 16 次样本请求。新生成的 VO 有 55 项拒绝测试，历史冻结 VO 有 52 项。
 
 ```sh
 export PYTHON_BIN="$(command -v python3.10)"
@@ -70,9 +70,13 @@ bash scripts/isolated.sh "$py" tools/check_native.py results/native/lotte-refere
 | vida_batched | 2 | 对材料行轴和查询 token 轴使用独立挑战，每阶段验 1 个 IPA |
 | block_fast | 5 | 粗、细、重排块高分别为 8、32、128，验块聚合、投影 IPA 及各 token 等式 |
 
-1. [measure_visit](crates/authentication/src/measure_visit.rs#L116) 开始连续计时并发起 HTTPS 获取。[verify_visit](crates/authentication/src/first_visit.rs#L41) 使用所有者公钥验签，当次返回的索引与阶段摘要绑定后续请求。
-2. [PopulationService::server](crates/authentication/src/population_serve.rs#L355) 接收序列化请求，在完整索引上检索并生成结构和各阶段的 VO。
-3. [e_full_client_pinned](crates/authentication/src/full.rs#L89) 绑定请求、来源、签名和图 multiproof。[e_client_inner](crates/authentication/src/e2e.rs#L536) 验证材料和表值。
+`block_fast` 的完整查询按入选粗簇验证图剪枝。`prepare` 从已签名索引里的文档簇编号生成完整的倒排名单，核对文档树根后，由离线的 `bundle-owner` 使用现有材料所有者密钥签署名单树根。首次 HTTPS 获取返回该根。VO 携带签名、入选簇的压缩文档 ID 名单及一份共享 Merkle 证明。客户端从已认证的粗码本得分选簇，检查各入口属于自己的簇，再用名单并集判断每个邻居是否通过剪枝。文档树只打开实际参与打分的文档，展开节点的邻接表仍要验证。[名单的构建与验证](crates/authentication/src/cluster_postings.rs)
+
+已有准备材料首次执行 `benchmark` 时会补建并发布簇目录。直接使用 Rust 二进制时，依次运行 `bundle-owner DATA DATA/bundles` 和 `first-visit publish DATA/bundles DATA/public` 即可升级。旧版发布包与冻结 VO 可按原逐文档格式复核。运行记录的 `wire_parts.cluster_postings_bytes` 包含签名、名单、路径及其编码，`server_phases.opened_documents` 给出实际打开的文档数。[新旧 VO 字节与兼容性实测](docs/evidence/block-fast-cluster-postings.json)
+
+1. [measure_visit](crates/authentication/src/measure_visit.rs#L116) 开始连续计时并发起 HTTPS 获取。[verify_visit](crates/authentication/src/first_visit.rs#L42) 使用所有者公钥验签，当次返回的索引与阶段摘要绑定后续请求。
+2. [PopulationService::server](crates/authentication/src/population_serve.rs#L369) 接收序列化请求，在完整索引上检索并生成结构和各阶段的 VO。
+3. [e_full_client_pinned](crates/authentication/src/full.rs) 绑定请求、来源、签名和图 multiproof。[e_client_inner](crates/authentication/src/e2e.rs#L557) 验证材料和表值。
 4. [replay_fixed_search_v3](crates/gem-search/src/v3/fixed.rs#L148) 用认证后的入口、细码、邻接和表重放图搜索。完整验证核对精确披露集合、候选 ID 和真实长度。[rerank_fixed_matrices_v3](crates/gem-search/src/v3/fixed.rs#L183) 执行 MaxSim，与 VO 中有序的文档和距离逐项比较。单阶段 rerank 的输入是预先选出的候选。
 5. 客户端返回接受结果后，[计时器](crates/authentication/src/measure_visit.rs) 才将其与计时外原生参考核对。[审计器](scripts/artifact/audit.py) 再逐条匹配 TLS 回执、清单、方法、布局及字节/时间分项。
 

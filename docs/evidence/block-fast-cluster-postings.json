@@ -1,0 +1,83 @@
+{
+  "base_commit": "979d25d977fd48be66ce1875b9367b5d283d56b8",
+  "dataset": "LoTTE pooled dev",
+  "snapshot": "07987e1d0ddd7a5176ec3befff58167f29aa9e114c20cfa4840f63e903baeaac",
+  "documents": 2428854,
+  "rust_toolchain": "1.91.0",
+  "build_profile": "release, locked, offline",
+  "binary_sha256": "8bf1701874a7968fcd89da5042ca0f60dd6332385dcf9ef36efc30621b2fae7f",
+  "cluster_directory_root": "6daf61c13de030084a67502f25f92dfe09b50167c9e303908eafbf4a4a37ffac",
+  "offline_signed_directory_bytes": 148,
+  "tls_block_publication_extra_bytes": 32,
+  "validation": {
+    "rust_tests_passed": 140,
+    "rust_tests_ignored": 4,
+    "python_tests_passed": 5,
+    "legacy_sample_vo_cases_rejected": 52,
+    "new_sample_vo_cases_rejected": 55,
+    "postings_specific_full_response_cases": [
+      "missing_postings",
+      "posting_list",
+      "posting_omitted"
+    ],
+    "fresh_sample_requests": 16,
+    "upgraded_sample_requests": 16,
+    "lotte_smoke_requests": 32,
+    "checked_frozen_nonblock_and_stage_publications": 16,
+    "historical_query_2857_execution": "5ad4033f59654baf7eff89ad41c9b5e6bb2ad98c660d8ef50c98140e3f1e4390",
+    "unaffected_query_stage_routes_with_equal_execution_and_wire_sizes": 30,
+    "repository_source_files_equal_to_linux_build": 14
+  },
+  "all_scored_sample_control": {
+    "documents": 4,
+    "verified_legacy_requests": 16,
+    "legacy_response_bytes": 91815,
+    "postings_response_bytes": 92203,
+    "tested_documents": 4,
+    "opened_documents": 4,
+    "same_execution_digest": "9def56139f7f944b5e02a78b901b436a0bcffa507cdac9230a2c68b463230ec8"
+  },
+  "queries": [
+    {
+      "query_id": 0,
+      "native_execution_digest": "4c0db7d405051050c1ce42552b0bb0a12612bc5e293ec234d7dc14060e2302fc",
+      "selected_clusters": 30,
+      "tested_documents": 16937,
+      "scored_documents": 14505,
+      "opened_documents": 14505,
+      "rerank_candidates": 1024,
+      "ranked": 100,
+      "request_bytes": 16518,
+      "response_bytes": 32343954,
+      "cluster_postings_bytes": 539447,
+      "legacy_opened_documents": 16937,
+      "legacy_request_bytes": 16486,
+      "legacy_response_bytes": 33557663,
+      "net_response_bytes_saved": 1213709,
+      "response_reduction_percent": 3.617,
+      "identical_arithmetic_wire_bytes": 21573081
+    },
+    {
+      "query_id": 2857,
+      "native_execution_digest": "5ad4033f59654baf7eff89ad41c9b5e6bb2ad98c660d8ef50c98140e3f1e4390",
+      "selected_clusters": 35,
+      "tested_documents": 22124,
+      "scored_documents": 9846,
+      "opened_documents": 9846,
+      "rerank_candidates": 1024,
+      "ranked": 100,
+      "request_bytes": 16518,
+      "response_bytes": 27951349,
+      "cluster_postings_bytes": 553328,
+      "legacy_opened_documents": 22124,
+      "legacy_request_bytes": 16486,
+      "legacy_response_bytes": 31908453,
+      "net_response_bytes_saved": 3957104,
+      "response_reduction_percent": 12.401,
+      "identical_arithmetic_wire_bytes": 20117305
+    }
+  ],
+  "baseline_records": "results/lotte/smoke-6azegpv9/records",
+  "baseline_binary_sha256": "3d4ceebbd332440fb2859b7ef4bbf9868d5939a28cfd86dff6506e0f639409d3",
+  "scope": "Authenticated block_fast full-query response bytes; baseline uses the frozen per-document proof. Timings are not estimated from this smoke test."
+}

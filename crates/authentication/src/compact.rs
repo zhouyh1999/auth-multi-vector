@@ -51,6 +51,10 @@ use document_block_pilot::*;
 #[path = "compact_protocol.rs"]
 mod compact_protocol;
 use compact_protocol::*;
+#[path = "cluster_postings.rs"]
+mod cluster_postings;
+pub use cluster_postings::prepare_cluster_postings;
+use cluster_postings::{ClusterCatalog, ClusterProof, VerifiedPostings};
 #[path = "population_owner.rs"]
 mod population_owner;
 use population_owner::*;

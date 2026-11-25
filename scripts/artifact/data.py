@@ -65,18 +65,30 @@ def sample_inputs(work):
         execute('population-owner', work, layout)
 
 
+def publish_bundles(work, *, reuse_catalog=False):
+    bundles = work / 'bundles'
+    bundles.mkdir(exist_ok=True)
+    if not reuse_catalog or not (bundles / 'cluster-postings-v1.directory').is_file():
+        execute('bundle-owner', work, bundles)
+    execute('first-visit', 'publish', bundles, work / 'public')
+
+
 def prepare(dataset, work):
     validate(dataset, work)
     if dataset == 'sample':
         sample_inputs(work)
-    bundles = work / 'bundles'
-    bundles.mkdir(exist_ok=True)
-    execute('bundle-owner', work, bundles)
-    execute('first-visit', 'publish', bundles, work / 'public')
+    publish_bundles(work)
     if dataset == 'lotte':
         fixture = within(CONFIG['paths']['fixtures'])
         for f in (fixture / 'public').iterdir():
-            require(digest(f) == digest(work / 'public' / f.name), f'publication mismatch: {f.name}')
+            current = work / 'public' / f.name
+            if f.name == 'block_fast.all.bin':
+                # The original source and three stage manifests precede the new directory pin.
+                packet = current.read_bytes()
+                require(len(packet) == f.stat().st_size + 32 and packet[:-32] == f.read_bytes(),
+                        'block publication does not extend the frozen manifests')
+            else:
+                require(digest(f) == digest(current), f'publication mismatch: {f.name}')
         shutil.copyfile(fixture / 'native-reference.jsonl', work / 'native-reference.jsonl')
 
 

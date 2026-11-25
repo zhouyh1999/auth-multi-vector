@@ -9,7 +9,7 @@ from pathlib import Path
 
 from artifact.audit import audit
 from artifact.common import CONFIG, METHODS, binary, ROOT, environment, output, require, within
-from artifact.data import import_lotte, prepare, reference, validate
+from artifact.data import import_lotte, prepare, publish_bundles, reference, validate
 from artifact.run import benchmark, plan_for
 
 
@@ -73,6 +73,7 @@ def main():
                     reference(dataset, work)
             else:
                 validate(dataset, work)
+                publish_bundles(work, reuse_catalog=True)
             run = benchmark(dataset, work, plan)
             print(json.dumps(audit(dataset, work, run)))
             if dataset == 'sample' and args.command == 'test-e2e':
@@ -81,7 +82,8 @@ def main():
                 for method in METHODS:
                     current = (run/'fixtures'/f'{method}.request').read_bytes()
                     previous = (frozen/'wire'/f'{method}.request').read_bytes()
-                    require(current[:32] == index and current[32:] == previous[32:], 'request codec changed')
+                    pin = (work/'public'/'block_fast.all.bin').read_bytes()[-32:] if method == 'block_fast' else b''
+                    require(current[:32] == index and current[32:] == previous[32:] + pin, 'request codec changed')
                 with (run / 'rejections.json').open('w') as output_file:
                     subprocess.run([binary('first-visit'), 'check-fixture', work/'public', run/'fixtures'],
                                    stdout=output_file,check=True)

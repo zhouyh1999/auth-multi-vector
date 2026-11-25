@@ -42,6 +42,9 @@ def audit(dataset, work, run, *, recorded_binary=None):
     count = full = warm = 0
     require({p.name for p in records.glob('q*.jsonl')} == {f'q{i:04}.jsonl' for i in plan['ids']}, 'query files')
     packets = {f.name: (f.stat().st_size, digest(f)) for f in (work / 'public').glob('*.bin')}
+    if recorded_binary is None:
+        cluster_pin = ((work / 'public/block_fast.all.bin').read_bytes()[-32:].hex()
+                       if (work / 'bundles/cluster-postings-v1.directory').is_file() else None)
     for q in plan['ids']:
         missing = set(itertools.product(plan['policies'], plan['stages'], range(plan['warmups'] + plan['repeats'])))
         answers = {}
@@ -67,6 +70,15 @@ def audit(dataset, work, run, *, recorded_binary=None):
             require(r['new_index_pin'] == method_pins[:32].hex() == native[q]['snapshot'] == ident['source'] and r['new_stage_pins'] ==
                     [method_pins[32+i*32:64+i*32].hex() if idx in (3,i) else '00'*32 for i in range(3)], 'fetched pins')
             bill = r['wire_parts']
+            if recorded_binary is None:
+                postings = code == 5 and idx == 3 and cluster_pin is not None
+                require(r['new_cluster_pin'] == (cluster_pin if postings else None)
+                        and ('cluster_postings_bytes' in bill) == postings, 'cluster proof route')
+                if postings:
+                    phase = r['server_phases']
+                    require(phase['cluster_postings'] and bill['cluster_postings_bytes'] > 0
+                            and phase['opened_documents'] == phase['scored_documents'] <= phase['membership_documents'],
+                            'cluster proof disclosure')
             wall = sum(r[k] for k in ('digest_wall_ms','request_encode_ms','server_wall_ms','client_wall_ms','orchestration_ms'))
             net = (r['request_bytes'] + r['response_bytes']) / 37500
             require(sum(bill.values()) == r['response_bytes'] and math.isclose(net, r['modeled_transfer_ms'])

@@ -10,6 +10,7 @@ pub(super) struct PopCatalog {
 }
 pub struct PopulationService {
     pub(super) source: PreparedSchemeSnapshotV3,
+    postings: Option<ClusterCatalog>,
     pub(super) offsets: Vec<u64>,
     pub(super) block_offsets: Vec<usize>,
     pub(super) fixed: Vec<i16>,
@@ -95,7 +96,13 @@ impl PopulationService {
             );
         }
         anyhow::ensure!(fixed.len() == total * POP_DIM);
-        let key = SigningKey::from_bytes(&[19; 32]).verifying_key().to_bytes();
+        let key = owner_key_for_server();
+        // Owner bundles and native material are sibling directories in a prepared dataset.
+        let postings = if policies.contains(&BLOCK_POWER_METHOD) {
+            ClusterCatalog::open(&root.with_file_name("bundles"), trusted, key)?
+        } else {
+            None
+        };
         let representations = policies
             .iter()
             .map(|&p| {
@@ -193,6 +200,7 @@ impl PopulationService {
         }
         Ok(Self {
             source,
+            postings,
             offsets,
             block_offsets,
             fixed,
@@ -310,10 +318,12 @@ impl PopulationService {
         &self,
         ex: &FixedExecutionV3,
         results: Vec<FixedNodeDistanceV3>,
+        postings: bool,
     ) -> anyhow::Result<SchemeRetrievalVoV3> {
         let s = &self.source;
         let u = &ex.component_usage;
-        let ids = u.membership.iter().copied().collect::<Vec<_>>();
+        let opened = if postings { &u.codes } else { &u.membership };
+        let ids = opened.iter().copied().collect::<Vec<_>>();
         let documents = ids
             .iter()
             .map(|&id| {
@@ -322,7 +332,11 @@ impl PopulationService {
                 let h = &s.raw_component_hashes[i];
                 SchemeDocumentOpeningV3 {
                     metadata: s.metadata[i].clone(),
-                    membership: ComponentOpening::Revealed(d.cluster_ids.clone()),
+                    membership: if postings {
+                        ComponentOpening::Digest(h[1])
+                    } else {
+                        ComponentOpening::Revealed(d.cluster_ids.clone())
+                    },
                     codes: if u.codes.contains(&id) {
                         ComponentOpening::Revealed(d.compact_codes.clone())
                     } else {
@@ -356,7 +370,11 @@ impl PopulationService {
         &mut self,
         request: &[u8],
     ) -> anyhow::Result<(Vec<u8>, BTreeMap<String, usize>, serde_json::Value)> {
-        let r: EFullRequest = e_decode(request)?;
+        let (r, postings_pin): (EFullRequest, _) = decode_with_pin(request)?;
+        anyhow::ensure!(
+            postings_pin.is_none() || r.method == BLOCK_POWER_METHOD,
+            "unexpected cluster proof request"
+        );
         let q = validate_scheme_request_v3(&self.source.trusted, &r.request)?;
         let (methods, heights) = pop_route(r.method, r.cache);
         anyhow::ensure!(r.heights == heights && !r.cache && [0, 1, 2, 5].contains(&r.method));
@@ -372,7 +390,17 @@ impl PopulationService {
         let results = rerank_fixed_matrices_v3(&q, &rerank.work.matrices)?;
         let rerank_ms = db_ms(t);
         let t = Instant::now();
-        let structure = self.structure(&ex, results)?;
+        let posting_proof = postings_pin
+            .map(|pin| {
+                self.postings
+                    .as_ref()
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("requested cluster catalog is missing; prepare the dataset")
+                    })?
+                    .prove(&ex.trace.selected_clusters, pin)
+            })
+            .transpose()?;
+        let structure = self.structure(&ex, results, posting_proof.is_some())?;
         let structure_ms = db_ms(t);
         let mut payloads = vec![];
         let mut requests = vec![];
@@ -395,20 +423,33 @@ impl PopulationService {
             phases.push(times);
         }
         let v = EFullResponse {
-            version: E_VERSION,
+            version: if posting_proof.is_some() {
+                FULL_POSTINGS_VERSION
+            } else {
+                E_VERSION
+            },
             requests,
             stages: payloads,
             structure,
             source: self.source.trusted.clone(),
         };
         let t = Instant::now();
-        let bytes = e_encode(&v)?;
+        let mut bytes = e_encode(&v)?;
         let stage_bytes = parts.values().sum::<usize>();
         parts.insert(
             "search_structure_source_signature_result_and_full_framing_bytes".into(),
             bytes.len() - stage_bytes,
         );
+        if let Some(proof) = posting_proof {
+            let encoded = e_encode(&proof)?;
+            parts.insert("cluster_postings_bytes".into(), encoded.len());
+            bytes.extend_from_slice(&encoded);
+        }
+        anyhow::ensure!(bytes.len() as u64 <= E_LIMIT, "full response size");
         let phase = serde_json::json!({"codebook_tables_ms":codebook_ms,"search_ms":search_ms,"rerank_and_material_ms":rerank_ms,
+            "cluster_postings":postings_pin.is_some(),"selected_clusters":ex.trace.selected_clusters.len(),
+            "membership_documents":ex.component_usage.membership.len(),"scored_documents":ex.component_usage.codes.len(),
+            "opened_documents":v.structure.documents.len(),
             "source_structure_ms":structure_ms,"full_encode_ms":db_ms(t),"stages":phases,"candidates":ids.len(),"ranked":v.structure.results.len()});
         Ok((bytes, parts, phase))
     }

@@ -9,27 +9,20 @@ pub fn check_full_fixture(public: &Path, capture: &Path) -> anyhow::Result<serde
     for (policy, method) in VISIT_METHODS {
         let bundle = fs::read(public.join(format!("{method}.all.bin")))?;
         let trust = verify_visit(&bundle, &keys, policy, 3)?;
-        let request: EFullRequest =
-            e_decode(&fs::read(capture.join(format!("{method}.request")))?)?;
+        let (request, pin): (EFullRequest, _) =
+            decode_with_pin(&fs::read(capture.join(format!("{method}.request")))?)?;
         ensure!(
-            request.method == policy
+            pin == trust.postings
+                && request.method == policy
                 && !request.cache
                 && request.heights == pop_route(policy, false).1
         );
         let response = fs::read(capture.join(format!("{method}.response")))?;
         let verify = |bytes: &[u8]| {
-            e_full_client_pinned(
-                &request,
-                keys[1],
-                trust.index,
-                keys[0],
-                &[None, None, None],
-                bytes,
-                Some(&trust.stages),
-            )
+            e_full_client_pinned(&request, &keys, &trust, &[None, None, None], bytes)
         };
         let honest = hex::encode(verify(&response)?.0);
-        for case in [
+        let mut checks = vec![
             "version",
             "publication",
             "request",
@@ -43,8 +36,12 @@ pub fn check_full_fixture(public: &Path, capture: &Path) -> anyhow::Result<serde
             "result_id",
             "distance",
             "order",
-        ] {
-            let mut v: EFullResponse = e_decode(&response)?;
+        ];
+        if pin.is_some() {
+            checks.extend(["missing_postings", "posting_list", "posting_omitted"]);
+        }
+        for case in checks {
+            let (mut v, mut postings) = decode_full_response(&response, pin.is_some())?;
             let mut stage: EResponse = e_decode(&v.stages[2])?;
             match case {
                 "version" => v.version ^= 1,
@@ -78,12 +75,25 @@ pub fn check_full_fixture(public: &Path, capture: &Path) -> anyhow::Result<serde
                 "result_id" => v.structure.results[0].doc_id ^= 1,
                 "distance" => v.structure.results[0].distance.0 += 1,
                 "order" => v.structure.results.swap(0, 1),
+                "missing_postings" => postings = None,
+                "posting_list" => postings
+                    .as_mut()
+                    .context("postings")?
+                    .lists
+                    .first_mut()
+                    .context("selected cluster")?
+                    .push(0),
+                "posting_omitted" => {
+                    postings.as_mut().context("postings")?.lists.pop();
+                }
                 _ => unreachable!(),
             }
             v.stages[2] = e_encode(&stage)?;
-            let error = verify(&e_encode(&v)?)
-                .err()
-                .context("invalid response accepted")?;
+            let bytes = match postings {
+                Some(proof) => e_encode(&(v, proof))?,
+                None => e_encode(&v)?,
+            };
+            let error = verify(&bytes).err().context("invalid response accepted")?;
             cases.push(
                 serde_json::json!({"policy":method,"case":case,"rejected":true,
                 "reason":error.to_string(),"honest_execution":honest}),

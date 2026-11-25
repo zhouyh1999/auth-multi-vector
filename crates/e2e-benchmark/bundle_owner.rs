@@ -121,6 +121,9 @@ fn main() -> Result<()> {
                 == gem_core::sha256_file(full.join("inputs/input-bindings.json"))?
             && envelope.prepared.trusted == snapshot
     );
+    // The same offline material-owner key signs both the directory and the stage catalogs.
+    let key = SigningKey::from_bytes(&[19; 32]);
+    gem::prepare_cluster_postings(&envelope.prepared, &key, out)?;
     let raw = envelope.prepared.public;
     let public = gem::SchemePublicPayloadV3 {
         entries: raw.entries.clone(),
@@ -139,8 +142,6 @@ fn main() -> Result<()> {
             .collect::<Vec<_>>(),
     )?;
     let fine = gem::numeric::fixed_fp16_v1(&raw.fine_bits)?;
-    // Same test owner as population_owner.rs and PopulationService::open.
-    let key = SigningKey::from_bytes(&[19; 32]);
     let anchors = [snapshot.owner_public_key, key.verifying_key().to_bytes()].concat();
     fs::write(out.join("anchors.bin"), &anchors)?;
     for (method, name) in METHODS.iter().enumerate() {

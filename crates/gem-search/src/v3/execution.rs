@@ -12,6 +12,17 @@ use std::{cmp::Ordering, collections::BTreeSet};
 pub trait SearchAccessV3 {
     fn metadata(&self, id: u32) -> Result<u16>;
     fn membership(&self, id: u32) -> Result<&[u32]>;
+    fn entry_member(&self, id: u32, cluster: u32) -> Result<bool> {
+        self.metadata(id)?;
+        Ok(self.membership(id)?.binary_search(&cluster).is_ok())
+    }
+    fn neighbor_member(&self, id: u32, selected: &[u32]) -> Result<bool> {
+        self.metadata(id)?;
+        Ok(self
+            .membership(id)?
+            .iter()
+            .any(|c| selected.binary_search(c).is_ok()))
+    }
     fn codes(&self, id: u32) -> Result<&[u32]>;
     fn adjacency(&self, id: u32) -> Result<&[u32]>;
 }

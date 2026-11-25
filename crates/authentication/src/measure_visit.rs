@@ -155,21 +155,14 @@ impl PopulationService {
                 heights,
                 cache: false,
             };
-            let wire = e_encode(&r)?;
+            let wire = encode_with_pin(&r, trust.postings)?;
             let encode_ms = db_ms(encode);
             let t = Instant::now();
             let (reply, bill, sp) = self.server(&wire)?;
             let server_ms = db_ms(t);
             let t = Instant::now();
-            let (digest, cp) = e_full_client_pinned(
-                &r,
-                client.keys[1],
-                trust.index,
-                client.keys[0],
-                &[None, None, None],
-                &reply,
-                Some(&trust.stages),
-            )?;
+            let (digest, cp) =
+                e_full_client_pinned(&r, &client.keys, &trust, &[None, None, None], &reply)?;
             let client_ms = db_ms(t);
             let transaction_ms = db_ms(begin);
             let result = hex::encode(digest);
@@ -268,7 +261,7 @@ impl PopulationService {
             "stage":VISIT_STAGES[scope],"method":e_name(policy),"stage_methods":vec![policy,policy,policy],"layout":heights,
             "height":if scope<3{heights[scope]}else{0},"cache_policy":"first_visit","candidate_count":n_candidates,
             "real_rows":rows,"digest_fetches":1,"digest_wall_ms":digest_ms,"digest":origin,"new_index_pin":hex::encode(trust.index),
-            "new_stage_pins":trust.stages.iter().map(hex::encode).collect::<Vec<_>>(),
+            "new_stage_pins":trust.stages.iter().map(hex::encode).collect::<Vec<_>>(),"new_cluster_pin":trust.postings.map(hex::encode),
             "request_encode_ms":encode_ms,"server_wall_ms":server_ms,"client_wall_ms":client_ms,"orchestration_ms":remainder,
             "transaction_wall_ms":transaction_ms,"request_bytes":request_len,"response_bytes":response_len,"wire_parts":bill,
             "server_phases":sp,"client_phases":cp,"modeled_transfer_ms":main_wire_ms,"modeled_e2e_ms":transaction_ms+main_wire_ms,

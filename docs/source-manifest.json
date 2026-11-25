@@ -61,10 +61,10 @@
    "destination": "crates/authentication/src/compact.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/compact.rs",
    "source_sha256": "82a330544b299f1e35730931c47e696da501c3994e89d738da2334de49d673c0",
-   "delivered_sha256": "bac80a22429238b6a137942b22f3504c03525530476356f6d81bb1ff4aa9954f",
+   "delivered_sha256": "1c1fcc1220ef2202bcb32ddeb232088727e93dd8a53e728099d1ab4c3c975107",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Introduced module boundaries and original shared types. Exposes first-contact publication, service, preparation and full-verifier regression."
+   "change": "Introduced module boundaries and original shared types. Exposes first-contact publication, service, preparation and full-verifier regression. Registered offline cluster-postings preparation and the proof verifier."
   },
   {
    "destination": "crates/authentication/src/compact_numeric.rs",
@@ -79,10 +79,10 @@
    "destination": "crates/authentication/src/compact_protocol.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/compact_protocol.rs",
    "source_sha256": "4d9283bbac2f360fc80d2e5e97d6026b8fc0f1573cd92bd1ae5e22953f6656f0",
-   "delivered_sha256": "0a9a67598b3c688a5f49c3f5a87a38200ce7c6f08bc3b1a8b94920190bccf2b5",
+   "delivered_sha256": "1be5d046a8cab63125ea0c5cc39d9b969d92e53b08581343383197f215d6b473",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Retained disclosure accessors, component opening hashes, ordering and packed table encoding for measured wire verification."
+   "change": "Retained disclosure accessors, component opening hashes, ordering and packed table encoding for measured wire verification. Replays pruning from the authenticated membership union and checks the exact cluster entry."
   },
   {
    "destination": "crates/authentication/src/compact_types.rs",
@@ -133,19 +133,19 @@
    "destination": "crates/authentication/src/first_visit.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/first_visit.rs",
    "source_sha256": "2226bf37b242cd9f93a8f93dfb3dceaf724a9c4e225ec313cab066c32d4a5e32",
-   "delivered_sha256": "2879c9252aedc0f93477738fcf2d5a9fca1e967f230fddb466cfe0f3a30c2bc9",
+   "delivered_sha256": "c6494c0e3aabcefa9adcbfcb7f2abd7df03017d0b1bfc1c2ee9377e3066c3d21",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Kept TLS 1.3 fresh fetch, manifest signatures and per-scope publication; trust and origin are supplied for this run."
+   "change": "Kept TLS 1.3 fresh fetch, manifest signatures and per-scope publication; trust and origin are supplied for this run. Pins the versioned cluster directory for complete block queries at the owner origin."
   },
   {
    "destination": "crates/authentication/src/full.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/full.rs",
    "source_sha256": "7172a91701cd81eab6963ddaa0804b5c2108269264ec8d2bf7c3ca7d7eb9d20a",
-   "delivered_sha256": "639709c900c9985b4d1af429aa17521a99cc9076e5545ea951810135a9da06b4",
+   "delivered_sha256": "3a8b698633afe5b93e3350660cb6feb1612490d9a9fe9908cb1b5a8b74762d7e",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Kept the measured integrated response and pinned full client: authenticate, replay, check exact candidate lengths and ranked results."
+   "change": "Kept the measured integrated response and pinned full client: authenticate, replay, check exact candidate lengths and ranked results. Verifies selected postings and exact scored document disclosures alongside historical frames."
   },
   {
    "destination": "crates/authentication/src/lib.rs",
@@ -160,10 +160,10 @@
    "destination": "crates/authentication/src/measure_visit.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/measure_visit.rs",
    "source_sha256": "43ed7ea0fc0ef693deff00daac5166b324a112d2484ae4c184e8105a69b8f4df",
-   "delivered_sha256": "b8cf7968989c69744912ec9d05a99427c5f7db1ecf98942f5a892d8a758d9347",
+   "delivered_sha256": "984f9ed3017057b9d52d13d7b8707effb832e7b7ae136d7c40ff3b6e46f74508",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Preserved transaction timing and untimed parity check. Added optional capture of a copy of the successful sample wire after timing."
+   "change": "Preserved transaction timing and untimed parity check. Added optional capture of a copy of the successful sample wire after timing. Binds block requests to the owner's cluster pin and records it for audit."
   },
   {
    "destination": "crates/authentication/src/numeric.rs",
@@ -187,10 +187,10 @@
    "destination": "crates/authentication/src/population_serve.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/population_serve.rs",
    "source_sha256": "6559cf0acc9bc3d99895771a41077dc78761699f36d2aad9c3167cc37761e735",
-   "delivered_sha256": "bba3feed14e6420f8c9b7c848087211a5076b645667244a0bd2541e6189572cc",
+   "delivered_sha256": "1f6d1e294137cadeebc37b4cc7b3c26b7b6775626a2aa5122a7eeed007636158",
    "origin_kind": "experiment",
    "role": "authentication",
-   "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts."
+   "change": "Retained full-corpus service, material selection, search and generation for the four prescribed layouts. Serves selected cluster lists with a shared path, opens scored documents and itemizes the wire cost."
   },
   {
    "destination": "crates/authentication/src/power_aggregation.rs",
@@ -286,10 +286,10 @@
    "destination": "crates/e2e-benchmark/bundle_owner.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/digest-fetch-20261124.CtRzXj/owner.rs",
    "source_sha256": "8f1d8604843babe0093df31765f126cb427ea323e5ecef10d8c242fc8a61b366",
-   "delivered_sha256": "2c76e7e73d31063446b6d48b4f19fdd1788d09cfab1bf4238dd7aee8042e64d9",
+   "delivered_sha256": "51fb37771a0584fe8015dbfd846cb963fbfd5dbaab987f704008ac63f0bfe37d",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
-   "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract."
+   "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Prepares the authenticated postings offline using the material owner identity."
   },
   {
    "destination": "crates/gem-cli/src/full_snapshot.rs",
@@ -997,19 +997,19 @@
    "destination": "crates/gem-search/src/v3/engine.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-search/src/v3/engine.rs",
    "source_sha256": "0a68eaf23ba2113676565f7462730a4507e04bc030dab1fdfbfdaf6995a06336",
-   "delivered_sha256": "0a68eaf23ba2113676565f7462730a4507e04bc030dab1fdfbfdaf6995a06336",
+   "delivered_sha256": "591eb03b116c5837681b13b6124c30b142065fc99ccda96d425f81de5d1c158f",
    "origin_kind": "experiment",
    "role": "gem-search",
-   "change": "Copied verbatim."
+   "change": "Copied verbatim. Shares entry and neighbor pruning decisions across the index and the authenticated replay."
   },
   {
    "destination": "crates/gem-search/src/v3/execution.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/gem-four-method-auth-e2e-20261118-v4-csr35/sources/crates/gem-search/src/v3/execution.rs",
    "source_sha256": "81282ea42d8c816830061a0bb2c57d3ea8fcd470e3b9d90acb1215a37a7f90ea",
-   "delivered_sha256": "81282ea42d8c816830061a0bb2c57d3ea8fcd470e3b9d90acb1215a37a7f90ea",
+   "delivered_sha256": "a7cb78ca56ee9a71e64b8afdc25d674761119451090468f445e9d86f24dd7986",
    "origin_kind": "experiment",
    "role": "gem-search",
-   "change": "Copied verbatim."
+   "change": "Copied verbatim. Exposes entry and neighbor membership tests with original document-based defaults."
   },
   {
    "destination": "crates/gem-search/src/v3/fixed.rs",
@@ -49759,10 +49759,10 @@
    "destination": "crates/authentication/src/regression.rs",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "0140151b5a11b3592b73d50272943b3a5d1a6614eb65ea923aa8174215ba727d",
+   "delivered_sha256": "54ff3f6aed80fe10cd8cb39a9ecccf111f0546707b29abee1f9a4520c0ac2004",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy."
+   "change": "Created for this copy. Checks the new and historical wire formats and incomplete posting disclosures."
   },
   {
    "destination": "crates/e2e-benchmark/historical.rs",
@@ -49822,10 +49822,10 @@
    "destination": "scripts/artifact/audit.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "fbc5f7ce703d18f4b377c59e16795d477d4b41949766fa70f537bcd2ee912ed1",
+   "delivered_sha256": "41ec5be42d2e83d44f628046fc6fcc995a736840cecba1490eb788976ac8b187",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy."
+   "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure."
   },
   {
    "destination": "scripts/artifact/common.py",
@@ -49840,10 +49840,10 @@
    "destination": "scripts/artifact/data.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "2b8082cced8e5971af136b685a50444df43765d82406550acc60b45d740d75a8",
+   "delivered_sha256": "0cbb78401876079b46bb02b1dc35fb99878810cf2e9ddd83e6fd7d9a98f4390b",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy."
+   "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix."
   },
   {
    "destination": "scripts/artifact/report.py",
@@ -49867,10 +49867,10 @@
    "destination": "scripts/artifact.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "fb5fa47788d47db50fbd19126b3194e0c9ee3f6fa1c8706d6c345ba37d956193",
+   "delivered_sha256": "13470ec5b451eefd211dcf1f7fa26874eb50ecd0f6a16c7294cddb1120761974",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
-   "change": "Created for this copy."
+   "change": "Created for this copy. Upgrades prepared datasets and checks the new block-request pin against the publication."
   },
   {
    "destination": "scripts/isolated.sh",
@@ -50380,10 +50380,10 @@
    "destination": "README.md",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "b87d09b2277c39750390a3a7c8033968b945b1c23616177409ced68f5b3dde05",
+   "delivered_sha256": "42fe67c90508b9a4cd6938c722db49d6e24a0fba887231d312768aba236ecdf3",
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
-   "change": "Created for this copy."
+   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters."
   },
   {
    "destination": "config.toml",
@@ -50429,6 +50429,24 @@
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
    "change": "Created for this copy."
+  },
+  {
+   "destination": "crates/authentication/src/cluster_postings.rs",
+   "source": "Auth-GEM whole-cluster postings integration",
+   "source_sha256": null,
+   "delivered_sha256": "98a568b692e0f5a85939b7245a1ff5b87be7f270966feeaa92b1e754660e510e",
+   "origin_kind": "new",
+   "role": "authentication",
+   "change": "Authenticates and encodes complete cluster memberships, opens selected lists and checks their union and entries."
+  },
+  {
+   "destination": "docs/evidence/block-fast-cluster-postings.json",
+   "source": "Auth-GEM whole-cluster postings integration",
+   "source_sha256": null,
+   "delivered_sha256": "b837617c85703893e8a7b66ea3fccdff932f61cb6195141eb17be23176abe4ce",
+   "origin_kind": "new",
+   "role": "verification",
+   "change": "Records first-visit regression, migration, native parity and wire-size comparisons."
   }
  ],
  "source_updates": [
