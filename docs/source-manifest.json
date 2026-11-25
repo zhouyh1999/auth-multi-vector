@@ -50560,7 +50560,7 @@
    "destination": "docs/msmarco-materials.md",
    "source": "Auth-GEM MS MARCO first-million adaptation",
    "source_sha256": null,
-   "delivered_sha256": "558b7ac02b89208e9db75051f9c76db47791fb3e5569fc41578d05016c7a040b",
+   "delivered_sha256": "95bf864e9025bd8da27e25024ef277ba1e815335c6c6612eddf9ba10db91d952",
    "origin_kind": "new",
    "role": "release documentation",
    "change": "Documents MS MARCO dataset preparation, owner materials, independent replay and public restore."
@@ -50573,6 +50573,15 @@
    "origin_kind": "new",
    "role": "dataset adapter",
    "change": "Imports pinned first-million indexes, binds original query IDs and document shards, and restores verified public releases."
+  },
+  {
+   "destination": "docs/evidence/msmarco-first1m.zip",
+   "source": "Auth-GEM MS MARCO first-million adaptation",
+   "source_sha256": null,
+   "delivered_sha256": "e442ab64fa1d4d6f9947e8843503bbe6df27bcbbc18345249b6799c26e6d4781",
+   "origin_kind": "new",
+   "role": "experimental evidence",
+   "change": "CSR38 real-query and public-restore records for both encoders, signed manifests, native replay, transfer receipts and local source checks."
   }
  ],
  "source_updates": [
