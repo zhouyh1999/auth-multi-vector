@@ -2086,7 +2086,7 @@
    "destination": "tools/verify_frozen_sample.py",
    "source": "analysis/gem-auth-correctness-20261124/verify_frozen_sample.py",
    "source_sha256": "f6e7fe31f83e4c339a73d6fe92d3dc98ff5be30bb3d786425d8f2cdcda542ea5",
-   "delivered_sha256": "92ae1c6db94cad1e8ba66bed2bac2de531272d8106f63bda4a293ea5aeb334cc",
+   "delivered_sha256": "d4bd4f6d0844dcb65a545630cc08209f3bfc7b6f3efee7197c5237417e72ed0c",
    "origin_kind": "experiment",
    "role": "independent reference and archive report",
    "change": "Resolved inputs and outputs inside this copy and checked frozen references or disjoint archives."
@@ -49822,7 +49822,7 @@
    "destination": "scripts/artifact/audit.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "ebd005f2cdb45a7936543804db327b3ed8019864761049036a0a0189d3466e47",
+   "delivered_sha256": "29956dd2dbdeb4dc22289958d40d8860fbeed41b465676097b65ce93de8a59ed",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt. Audits shared proof counts, authenticating material and table byte accounting. Recognizes the exact historical plan height map while checking actual request heights."
@@ -49885,7 +49885,7 @@
    "destination": "scripts/tests/test_artifact.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "19944c7ecf4de18f6d4422cff291cd7927be5a1a5e9cd1026d098e0f1f0e4d05",
+   "delivered_sha256": "cc7a33e7f066a823647b97f962ee3fca824924285c3a9ce2d0dac7874a41c528",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Checks parity between legacy and unified prefix plan settings. Checks the published v2 plan height map for all four methods."

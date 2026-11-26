@@ -397,7 +397,10 @@ def main():
             require(row["query_id"]==2857 and row["verified"] and cell not in seen, "record binding")
             require(row["execution_digest"]==expected[cell[1]], "independent matrix or search mismatch")
             seen.add(cell)
-        require(seen == {(m,s) for m in ("raw","vida_per_token","vida_batched","block_fast") for s in expected},
+        families = (("raw", "vida_per_token", "vida_batched", "block_fast"),
+                    ("raw_unified", "vida_per_token_unified", "block_base", "block_postings"))
+        require(any(seen == {(method, stage) for method in methods for stage in expected}
+                    for methods in families),
                 "incomplete smoke records")
         stats["new_smoke_cells_matched"] = len(seen)
     results = dict(**book_stats, **stats, candidates=len(candidates), results=len(ranking),

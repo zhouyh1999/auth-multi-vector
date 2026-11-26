@@ -6,6 +6,21 @@ from .common import CODES, CONFIG, METHODS, UNIFIED_CODES, UNIFIED_METHODS, SCOP
 from .run import plan_for
 
 
+def check_accounting(row):
+    parts = ('digest_wall_ms', 'request_encode_ms', 'server_wall_ms', 'client_wall_ms', 'orchestration_ms')
+    totals = ('transaction_wall_ms', 'modeled_transfer_ms', 'modeled_e2e_ms')
+    require(all(type(row[k]) in (int, float) and math.isfinite(row[k]) and row[k] >= 0
+                for k in parts + totals), 'invalid duration')
+    bill = row['wire_parts']
+    require(all(type(row[k]) is int and row[k] > 0 for k in ('request_bytes', 'response_bytes'))
+            and all(type(n) is int and n >= 0 for n in bill.values()), 'invalid byte count')
+    wall = sum(row[k] for k in parts)
+    transfer = (row['request_bytes'] + row['response_bytes']) / 37500
+    require(sum(bill.values()) == row['response_bytes'] and math.isclose(transfer, row['modeled_transfer_ms'])
+            and math.isclose(wall, row['transaction_wall_ms']) and math.isclose(wall + transfer, row['modeled_e2e_ms']),
+            'accounting')
+
+
 def audit(dataset, work, run, *, recorded_binary=None):
     # Archived measurements can be inspected using only the shipped trust and native fixtures.
     plan = read(run / 'plan.json')
@@ -121,10 +136,7 @@ def audit(dataset, work, run, *, recorded_binary=None):
                     require(phase['cluster_postings'] and bill['cluster_postings_bytes'] > 0
                             and phase['opened_documents'] == phase['scored_documents'] <= phase['membership_documents'],
                             'cluster proof disclosure')
-            wall = sum(r[k] for k in ('digest_wall_ms','request_encode_ms','server_wall_ms','client_wall_ms','orchestration_ms'))
-            net = (r['request_bytes'] + r['response_bytes']) / 37500
-            require(sum(bill.values()) == r['response_bytes'] and math.isclose(net, r['modeled_transfer_ms'])
-                    and math.isclose(wall, r['transaction_wall_ms']) and math.isclose(wall+net,r['modeled_e2e_ms']), 'accounting')
+            check_accounting(r)
             require(r['warmup'] == (r['round'] < plan['warmups']), 'round classification')
             if idx == 3:
                 require(r['execution_digest'] == native[q]['execution_digest'] and

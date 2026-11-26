@@ -8,12 +8,28 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from artifact import common
-from artifact.audit import audit
+from artifact.audit import audit, check_accounting
 from artifact.data import catalog
 from artifact.run import plan_for
 
 
 class ArtifactTests(unittest.TestCase):
+    def test_accounting_checks_individual_costs_before_adding_them(self):
+        row = dict(digest_wall_ms=1, request_encode_ms=0, server_wall_ms=4, client_wall_ms=2,
+                   orchestration_ms=0, transaction_wall_ms=7, request_bytes=12500,
+                   response_bytes=25000, wire_parts={'table': 24000, 'metadata': 1000},
+                   modeled_transfer_ms=1, modeled_e2e_ms=8)
+        check_accounting(row)
+        for changes in (
+            dict(server_wall_ms=-1, client_wall_ms=7),
+            dict(server_wall_ms=float('inf'), transaction_wall_ms=float('inf'), modeled_e2e_ms=float('inf')),
+            dict(client_wall_ms=float('nan')),
+            dict(wire_parts={'table': 25001, 'metadata': -1}),
+            dict(request_bytes=12500.5, response_bytes=24999.5, wire_parts={'table': 24999.5}),
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check_accounting(dict(row, **changes))
+
     def test_sample_manifest_and_raw_ranking(self):
         import numpy as np
         source, manifest = catalog('sample')
