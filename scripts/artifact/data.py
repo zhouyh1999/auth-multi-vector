@@ -6,7 +6,7 @@ import shutil
 import struct
 import subprocess
 
-from .common import CONFIG, UNIFIED_METHODS, check_files, digest, execute, read, require, within, write
+from .common import CONFIG, METHODS, SCOPES, UNIFIED_METHODS, check_files, digest, execute, read, require, within, write
 
 # Fixed-width bincode fields of the signed v1 directory: version, source, counts, postings root.
 POSTINGS_DIRECTORY_HEADER = struct.Struct('<I32sII32s')
@@ -21,11 +21,11 @@ def validate(dataset, work):
     if dataset in ('msmarco128','msmarco1024'):
         files = read(work / 'input-bindings.json')
         require(files == read(work / 'inputs/input-bindings.json'), 'input manifests disagree')
-        check_files(work / 'inputs', files)
         if (work / 'release-files.json').exists():
             release = read(work / 'release-files.json')
-            check_files(work, release)
             validate_msmarco_catalog(work, release)
+            check_files(work, release)
+        check_files(work / 'inputs', files)
         return
     source, files = catalog(dataset)
     check_files(work if dataset == 'lotte' else source, files)
@@ -80,6 +80,7 @@ def sample_inputs(work):
 
 
 def has_layout_catalog(bundles, method):
+    # Cheap preflight. The publisher validates the stored trees and lists against their signed roots.
     release = bundles / f'{method}.bin'
     pins = bundles / f'{method}.pins'
     if not release.is_file() or not pins.is_file():
@@ -111,13 +112,13 @@ def publish_bundles(work, *, reuse_catalog=False):
     bundles.mkdir(exist_ok=True)
     if reuse_catalog and all(has_layout_catalog(bundles, name) for name in UNIFIED_METHODS):
         try:
-            execute('first-visit', 'publish', bundles, work / 'public')
+            execute('first-visit', 'publish-dataset', work)
             return
         except subprocess.CalledProcessError:
             # A partially copied release can have all filenames but fail its signature or material digest.
             pass
     execute('bundle-owner', work, bundles)
-    execute('first-visit', 'publish', bundles, work / 'public')
+    execute('first-visit', 'publish-dataset', work)
 
 
 def prepare(dataset, work):
@@ -156,16 +157,32 @@ def prepare(dataset, work):
 
 def seal_msmarco(work):
     require(all(has_layout_catalog(work / 'bundles', m) for m in UNIFIED_METHODS), 'incomplete layout')
+    execute('first-visit', 'check-population', work)
     outputs = [work / 'inputs/offline.compact', work / 'inputs/trusted.json']
     for name in ('native-material','bundles','public'):
         outputs.extend(p for p in (work/name).rglob('*') if p.is_file())
     catalog = {str(p.relative_to(work)): {'size': p.stat().st_size, 'sha256': digest(p)} for p in sorted(outputs)}
-    validate_msmarco_catalog(work, catalog)
+    validate_msmarco_catalog(work, catalog, material_checked=True)
     write(work / 'release-files.json', catalog)
 
 
-def validate_msmarco_catalog(work, catalog):
+def check_msmarco_inventory(catalog):
+    required = {'inputs/trusted.json', 'inputs/offline.compact', 'bundles/anchors.bin',
+                'public/anchors.bin', 'bundles/cluster-postings-v1.directory'}
+    required.update(f'native-material/global-h{h}-r{r}.auth' for h,r in ((1,0), (1,1), (128,1)))
+    required.update(f'bundles/{m}.{ext}' for m in METHODS + UNIFIED_METHODS for ext in ('bin','pins'))
+    require(required <= catalog.keys(), f'missing release material: {sorted(required - catalog.keys())}')
+    require(catalog['public/anchors.bin'] == catalog['bundles/anchors.bin'], 'published anchors differ')
+    for m in UNIFIED_METHODS:
+        require(all(catalog.get(f'public/{m}.{s}.bin') == catalog[f'bundles/{m}.bin'] for s in SCOPES),
+                f'incomplete or different public layout: {m}')
+
+
+def validate_msmarco_catalog(work, catalog, *, material_checked=False):
     import numpy as np
+    check_msmarco_inventory(catalog)
+    if not material_checked:
+        execute('first-visit', 'check-population', work)
     config = read(work/'inputs/runner.json')
     dim = config['dimension']
     offsets = np.fromfile(work/'inputs/token-offsets.u64', dtype='<u8')
@@ -189,8 +206,11 @@ def validate_msmarco_catalog(work, catalog):
     source = bytes(read(work/'inputs/trusted.json')['expected_manifest_digest'])
     require(all(p[:32] == source for p in pins) and len({p[96:128] for p in pins}) == 4
             and pins[2][32:96] == pins[3][32:96], 'source identity or shared Block codebook')
-    for root in (pins[1][32:64], pins[1][64:96]):
-        require(f'bundles/book-rows-{root.hex()}.bin' in catalog, 'missing VIDA codebook commitments')
+    materials = {f'bundles/document-{p[96:128].hex()}.tree' for p in pins}
+    materials.update(f'bundles/book-rows-{root.hex()}.bin' for root in (pins[1][32:64], pins[1][64:96]))
+    materials.update((f'bundles/codebook-{pins[2][32:64].hex()}.bin',
+                      f'bundles/cluster-postings-{pins[3][128:].hex()}.bin'))
+    require(materials <= catalog.keys(), f'missing catalog files: {sorted(materials - catalog.keys())}')
 
 
 def reference(dataset, work, plan=None):

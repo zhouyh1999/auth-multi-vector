@@ -72,10 +72,14 @@ use unified::*;
 #[path = "joint_codebook.rs"]
 mod joint_codebook;
 use joint_codebook::*;
-pub use unified::{UNIFIED_METHODS, check_unified_fixture, prepare_unified};
+pub use unified::{
+    UNIFIED_METHODS, check_population_snapshot, check_unified_fixture, prepare_unified,
+};
 #[path = "regression.rs"]
 mod regression;
-pub use first_visit::{VisitClient, publish_visit_bundles};
+pub use first_visit::{
+    VisitClient, check_population_materials, publish_dataset_bundles, publish_visit_bundles,
+};
 pub use population_owner::{
     PopulationBasis, PopulationShard, population_prepare_bound_shard, population_prepare_shard,
     population_sign_owner, population_sign_owner_with_key,

@@ -29,6 +29,10 @@ impl Query {
     }
     fn check(&self, release: &UnifiedRelease) -> anyhow::Result<FixedQueryV3> {
         ensure!(
+            self.request.backend == SchemeBackendV3::FixedRawFp16,
+            "unified request backend"
+        );
+        ensure!(
             self.manifest == release.manifest.digest()?
                 && self.policy == release.manifest.policy
                 && self.scope <= 3,

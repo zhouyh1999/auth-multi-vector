@@ -212,10 +212,28 @@ pub fn population_prepare_bound_shard(
         Ok(serde_json::json!({"input":hex::encode(binding),"files":hashes}))
     };
     if marker.is_file() {
-        anyhow::ensure!(
-            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&marker)?)? == receipt()?,
-            "completed material shard does not match input and output hashes"
-        );
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&marker)?)?;
+        let current = receipt()?;
+        if saved != current {
+            // Pre-MS MARCO checkpoints always used 128 coordinates and omitted the length cap.
+            let bounds = &offsets[s.doc_start..=s.doc_end];
+            let legacy = gem_core::hash_serialized(
+                b"auth-gem.population.checkpoint.v1",
+                &(file_digest, s, h, bounds),
+            )?;
+            let mut old_format = current.clone();
+            old_format["input"] = hex::encode(legacy).into();
+            anyhow::ensure!(
+                dimension == 128
+                    && saved == old_format
+                    && bounds[0] == s.token_start
+                    && bounds.windows(2).all(|w| w[1]
+                        .checked_sub(w[0])
+                        .is_some_and(|n| (1..=max_doc_tokens as u64).contains(&n))),
+                "completed material shard does not match input and output hashes"
+            );
+            pop_atomic_write(&marker, &serde_json::to_vec(&current)?)?;
+        }
         return Ok(());
     }
     let bytes = std::fs::read(path)?;

@@ -10,6 +10,14 @@ pub fn check_unified_fixture(public: &Path, capture: &Path) -> anyhow::Result<se
         let r: Query = e_decode(&std::fs::read(capture.join(format!("{name}.request")))?)?;
         let bytes = std::fs::read(capture.join(format!("{name}.response")))?;
         let honest = receive(&r, &release, keys[1], &bytes)?.0;
+        let mut other: Query = e_decode(&e_encode(&r)?)?;
+        for backend in [SchemeBackendV3::FixedRawFp32, SchemeBackendV3::MatrixScheme] {
+            other.request.backend = backend;
+            ensure!(
+                other.check(&release).is_err(),
+                "accepted incompatible unified backend"
+            );
+        }
         let mut cases = vec![
             "request",
             "codebook",

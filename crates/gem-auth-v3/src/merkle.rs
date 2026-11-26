@@ -51,6 +51,31 @@ impl DocumentTreeV3 {
             levels,
         })
     }
+    /// Verify a complete stored tree before publishing it for proof generation.
+    pub fn validate_levels(&self, count: u32, root: Hash) -> Result<()> {
+        use rayon::prelude::*;
+        let w = width(count)?;
+        if self.document_count != count
+            || self.levels.len() != w.ilog2() as usize + 1
+            || self.levels[0].len() != w as usize
+            || self.root()? != root
+        {
+            return Err(GemError::InvalidMerkleProof);
+        }
+        for pair in self.levels.windows(2) {
+            let (children, parents) = (&pair[0], &pair[1]);
+            if children.len() / 2 != parents.len()
+                || !parents
+                    .par_iter()
+                    .with_min_len(2048)
+                    .enumerate()
+                    .all(|(i, &p)| parent(count, children[2 * i], children[2 * i + 1]) == p)
+            {
+                return Err(GemError::InvalidMerkleProof);
+            }
+        }
+        Ok(())
+    }
     pub fn root(&self) -> Result<Hash> {
         self.levels
             .last()

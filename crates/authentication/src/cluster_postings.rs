@@ -277,6 +277,9 @@ pub(super) struct ClusterCatalog {
 }
 
 impl ClusterCatalog {
+    pub(super) fn root(&self) -> Hash {
+        self.signed.directory.root
+    }
     pub(super) fn open(
         dir: &Path,
         trusted: &TrustedSchemeSnapshotV3,

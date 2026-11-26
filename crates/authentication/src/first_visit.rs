@@ -97,14 +97,44 @@ pub(super) fn visit_keys(data: &[u8]) -> anyhow::Result<[[u8; 32]; 2]> {
     Ok([data[..32].try_into()?, data[32..].try_into()?])
 }
 pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Result<()> {
-    std::fs::create_dir_all(out)?;
+    install_publication(out, &publication_packets(input, None)?, None)
+}
+
+pub fn publish_dataset_bundles(
+    data: &VisitPath,
+    restored_extras: Option<&VisitPath>,
+) -> anyhow::Result<()> {
+    let trusted = serde_json::from_slice(&std::fs::read(data.join("inputs/trusted.json"))?)?;
+    let packets = publication_packets(&data.join("bundles"), Some(&trusted))?;
+    install_publication(&data.join("public"), &packets, restored_extras)
+}
+
+fn publication_packets(
+    input: &VisitPath,
+    expected: Option<&TrustedSchemeSnapshotV3>,
+) -> anyhow::Result<BTreeMap<String, Vec<u8>>> {
+    let mut packets = BTreeMap::new();
     let keybytes = std::fs::read(input.join("anchors.bin"))?;
     let keys = visit_keys(&keybytes)?;
-    gem_cli::full_snapshot::atomic_bytes(&out.join("anchors.bin"), &keybytes)?;
+    packets.insert(String::from("anchors.bin"), keybytes);
+    let mut population_source = false;
+    let mut snapshot = None;
     for (policy, name) in VISIT_METHODS {
         let (source, auth): (TrustedSchemeSnapshotV3, [EAuth; 3]) =
             e_decode(&std::fs::read(input.join(format!("{name}.bin")))?)?;
+        anyhow::ensure!(
+            expected.is_none_or(|trusted| trusted == &source),
+            "cached publication belongs to a different dataset snapshot"
+        );
+        anyhow::ensure!(
+            *snapshot.get_or_insert(source.expected_manifest_digest)
+                == source.expected_manifest_digest,
+            "mixed source snapshots in publication"
+        );
         if is_population_source(&source.signed.manifest) {
+            validate_trusted_scheme_snapshot_v3(&source)?;
+            anyhow::ensure!(source.owner_public_key == keys[0]);
+            population_source = true;
             continue;
         }
         let oracle = std::fs::read(input.join(format!("{name}.pins")))?;
@@ -134,17 +164,29 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
                     anyhow::ensure!(oracle[32 + 32 * i..64 + 32 * i] == t.stages[i]);
                 }
             }
-            gem_cli::full_snapshot::atomic_bytes(&out.join(format!("{name}.{scope}.bin")), &bytes)?;
+            packets.insert(format!("{name}.{scope}.bin"), bytes);
         }
     }
-    if UNIFIED_METHODS
-        .iter()
-        .any(|(_, name)| input.join(format!("{name}.bin")).is_file())
+    if expected.is_some()
+        || population_source
+        || UNIFIED_METHODS.iter().any(|(_, name)| {
+            input.join(format!("{name}.bin")).exists()
+                || input.join(format!("{name}.pins")).exists()
+        })
+        || has_unified_material(input)?
     {
         for (policy, name) in UNIFIED_METHODS {
             let bytes = std::fs::read(input.join(format!("{name}.bin")))?;
             let release: UnifiedRelease = e_decode(&bytes)?;
             release.check(&keys, policy)?;
+            anyhow::ensure!(
+                Some(release.source.expected_manifest_digest) == snapshot,
+                "mixed source snapshots in publication"
+            );
+            if population_source {
+                release.check_population_material(input, &keys)?;
+            }
+            release.check_catalog(input, keys[1])?;
             if let Some(root) = release.joined_root() {
                 check_joined_material(input, root, book_rows(&release.source))?;
             }
@@ -153,14 +195,229 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
                 "unified publication identity"
             );
             for scope in VISIT_STAGES {
-                gem_cli::full_snapshot::atomic_bytes(
-                    &out.join(format!("{name}.{scope}.bin")),
-                    &bytes,
-                )?;
+                packets.insert(format!("{name}.{scope}.bin"), bytes.clone());
             }
         }
     }
+    Ok(packets)
+}
+
+// A legacy-only directory does not contain the content-addressed unified trees or codebook.
+fn has_unified_material(input: &VisitPath) -> anyhow::Result<bool> {
+    for entry in std::fs::read_dir(input)? {
+        let name = entry?.file_name();
+        if name.to_str().is_some_and(|s| {
+            [("document-", ".tree"), ("codebook-", ".bin")]
+                .iter()
+                .filter_map(|(prefix, suffix)| s.strip_prefix(prefix)?.strip_suffix(suffix))
+                .any(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub fn check_population_materials(data: &VisitPath) -> anyhow::Result<()> {
+    let trusted: TrustedSchemeSnapshotV3 =
+        serde_json::from_slice(&std::fs::read(data.join("inputs/trusted.json"))?)?;
+    anyhow::ensure!(
+        is_population_source(&trusted.signed.manifest),
+        "expected population snapshot"
+    );
+    publication_packets(&data.join("bundles"), Some(&trusted))?;
     Ok(())
+}
+
+fn packet_method(name: &std::ffi::OsStr) -> Option<u8> {
+    VISIT_METHODS
+        .iter()
+        .chain(UNIFIED_METHODS.iter())
+        .find_map(|(method, m)| {
+            VISIT_STAGES
+                .iter()
+                .any(|s| name == std::ffi::OsStr::new(&format!("{m}.{s}.bin")))
+                .then_some(*method)
+        })
+}
+
+// Merge ordinary auxiliary files into a private stage. Existing user files win on conflicts
+// by refusing the entire transaction before the public directory is exchanged.
+fn copy_public_extra(source: &VisitPath, target: &VisitPath) -> anyhow::Result<bool> {
+    use std::fs::{self, File};
+    let kind = fs::symlink_metadata(source)?.file_type();
+    let new_entry = !target.try_exists()?;
+    let mut added = new_entry;
+    if kind.is_dir() {
+        if new_entry {
+            fs::create_dir(target)?;
+        } else {
+            anyhow::ensure!(
+                target.is_dir(),
+                "conflicting auxiliary directory: {}",
+                target.display()
+            );
+        }
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            added |= copy_public_extra(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        if new_entry {
+            fs::set_permissions(target, fs::metadata(source)?.permissions())?;
+        }
+    } else {
+        anyhow::ensure!(
+            kind.is_file(),
+            "unexpected auxiliary publication entry: {}",
+            source.display()
+        );
+        if !new_entry {
+            anyhow::ensure!(
+                target.is_file()
+                    && gem_core::sha256_file(source)? == gem_core::sha256_file(target)?,
+                "conflicting auxiliary publication file: {}",
+                source.display()
+            );
+            return Ok(false);
+        }
+        fs::copy(source, target)?;
+    }
+    File::open(target)?.sync_all()?;
+    Ok(added)
+}
+
+fn install_publication(
+    out: &VisitPath,
+    packets: &BTreeMap<String, Vec<u8>>,
+    restored_extras: Option<&VisitPath>,
+) -> anyhow::Result<()> {
+    use std::fs::{self, File};
+    let parent = out
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(VisitPath::new("."));
+    fs::create_dir_all(parent)?;
+    if let Some(dir) = restored_extras {
+        let source = fs::canonicalize(dir)?;
+        let output = fs::canonicalize(parent)?.join(
+            out.file_name()
+                .ok_or_else(|| anyhow::anyhow!("invalid output directory"))?,
+        );
+        anyhow::ensure!(
+            fs::symlink_metadata(dir)?.is_dir()
+                && !output.starts_with(&source)
+                && !source.starts_with(&output),
+            "overlapping or invalid auxiliary source"
+        );
+    }
+    let directory = File::open(parent)?;
+    // Origins take the shared side only while loading their in-memory snapshot.
+    directory.lock()?;
+    let exists = out.try_exists()?;
+    let mut extras = Vec::new();
+    let mut identical = exists;
+    if exists {
+        let mut matching = 0;
+        let mut auxiliary_dir = None;
+        for entry in fs::read_dir(out)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let kind = entry.file_type()?;
+            anyhow::ensure!(
+                kind.is_file() || kind.is_dir(),
+                "unexpected publication entry: {:?}",
+                name
+            );
+            if let Some(bytes) = name.to_str().and_then(|n| packets.get(n)) {
+                anyhow::ensure!(kind.is_file(), "expected publication file: {:?}", name);
+                matching += usize::from(
+                    entry.metadata()?.len() == bytes.len() as u64
+                        && fs::read(entry.path())? == *bytes,
+                );
+            } else if let Some(method) = packet_method(&name) {
+                anyhow::ensure!(kind.is_file(), "expected publication file: {:?}", name);
+                anyhow::ensure!(
+                    !unified(method),
+                    "incomplete publication would withdraw an active unified method"
+                );
+                identical = false; // A method from the previous publication is no longer present.
+            } else {
+                if kind.is_dir() && restored_extras.is_none() {
+                    auxiliary_dir = Some(name.clone());
+                }
+                extras.push(name);
+            }
+        }
+        identical &= matching == packets.len();
+        if identical && restored_extras.is_none() {
+            return Ok(());
+        }
+        if let Some(name) = auxiliary_dir {
+            anyhow::bail!(
+                "cannot replace publication containing auxiliary directory: {:?}",
+                name
+            );
+        }
+    }
+    let stage = parent.join(format!(".visit-publish-{:032x}", rand::random::<u128>()));
+    fs::create_dir(&stage)?;
+    let install = (|| -> anyhow::Result<()> {
+        let public_permissions = fs::metadata(if exists { out } else { &stage })?.permissions();
+        #[cfg(unix)]
+        use std::os::unix::fs::PermissionsExt;
+        #[cfg(unix)]
+        fs::set_permissions(&stage, fs::Permissions::from_mode(0o700))?;
+        for name in extras {
+            copy_public_extra(&out.join(&name), &stage.join(&name))?;
+        }
+        if let Some(dir) = restored_extras {
+            let mut added = false;
+            for entry in fs::read_dir(dir)? {
+                let entry = entry?;
+                let name = entry.file_name();
+                anyhow::ensure!(
+                    name != "anchors.bin" && packet_method(&name).is_none(),
+                    "reserved public filename: {:?}",
+                    name
+                );
+                added |= copy_public_extra(&entry.path(), &stage.join(name))?;
+            }
+            if identical && !added {
+                return Ok(());
+            }
+        }
+        for (name, bytes) in packets {
+            let mut file = File::create(stage.join(name))?;
+            file.write_all(bytes)?;
+            file.sync_all()?;
+        }
+        fs::set_permissions(&stage, public_permissions)?;
+        File::open(&stage)?.sync_all()?;
+        if exists {
+            #[cfg(all(target_os = "linux", target_env = "gnu"))]
+            {
+                use nix::fcntl::{RenameFlags, renameat2};
+                renameat2(
+                    &directory,
+                    stage.file_name().unwrap(),
+                    &directory,
+                    out.file_name().unwrap(),
+                    RenameFlags::RENAME_EXCHANGE,
+                )?;
+            }
+            #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+            anyhow::bail!("atomic directory exchange requires the Linux GNU runtime");
+        } else {
+            fs::rename(&stage, out)?;
+        }
+        directory.sync_all()?;
+        Ok(())
+    })();
+    // After exchange this private name holds the previous complete publication.
+    if stage.exists() {
+        fs::remove_dir_all(&stage)?;
+    }
+    install
 }
 pub struct VisitClient {
     pub(super) address: VisitAddress,
@@ -169,6 +426,42 @@ pub struct VisitClient {
     pub(super) certificate_hash: Vec<u8>,
     pub(super) token: String,
     pub(super) keys: [[u8; 32]; 2],
+}
+fn read_visit_headers(reader: &mut impl VisitBufRead, id: &str) -> anyhow::Result<(usize, u64)> {
+    let mut headers = reader.take(8192);
+    let mut line = String::new();
+    headers.read_line(&mut line)?;
+    anyhow::ensure!(
+        line.ends_with('\n')
+            && (line.starts_with("HTTP/1.0 200 ") || line.starts_with("HTTP/1.1 200 ")),
+        "owner HTTP status"
+    );
+    let mut length = None;
+    let mut receipt = false;
+    loop {
+        line.clear();
+        headers.read_line(&mut line)?;
+        anyhow::ensure!(line.ends_with('\n'), "owner response headers");
+        if line == "\r\n" {
+            break;
+        }
+        if let Some((key, value)) = line.split_once(':') {
+            if key.eq_ignore_ascii_case("Content-Length") {
+                anyhow::ensure!(length.is_none());
+                length = Some(value.trim().parse::<usize>()?);
+            }
+            if key.eq_ignore_ascii_case("X-Visit") {
+                anyhow::ensure!(!receipt && value.trim() == id);
+                receipt = true;
+            }
+        }
+    }
+    let len = length.ok_or_else(|| anyhow::anyhow!("owner response size"))?;
+    anyhow::ensure!(
+        receipt && (1..=32768).contains(&len),
+        "owner response binding"
+    );
+    Ok((len, 8192 - headers.limit()))
 }
 impl VisitClient {
     pub fn open(root: &VisitPath) -> anyhow::Result<Self> {
@@ -256,38 +549,7 @@ impl VisitClient {
         tls.write_all(request.as_bytes())?;
         tls.flush()?;
         let mut response = std::io::BufReader::new(tls);
-        let mut line = String::new();
-        let mut header_bytes = response.read_line(&mut line)?;
-        anyhow::ensure!(
-            line.starts_with("HTTP/1.0 200 ") || line.starts_with("HTTP/1.1 200 "),
-            "owner HTTP status"
-        );
-        let mut length = None;
-        let mut receipt = false;
-        loop {
-            line.clear();
-            let n = response.read_line(&mut line)?;
-            header_bytes += n;
-            anyhow::ensure!(n > 0 && header_bytes <= 8192, "owner response headers");
-            if line == "\r\n" {
-                break;
-            }
-            if let Some((key, value)) = line.split_once(':') {
-                if key.eq_ignore_ascii_case("Content-Length") {
-                    anyhow::ensure!(length.is_none());
-                    length = Some(value.trim().parse::<usize>()?);
-                }
-                if key.eq_ignore_ascii_case("X-Visit") {
-                    anyhow::ensure!(!receipt && value.trim() == id);
-                    receipt = true;
-                }
-            }
-        }
-        let len = length.ok_or_else(|| anyhow::anyhow!("owner response size"))?;
-        anyhow::ensure!(
-            receipt && (1..=32768).contains(&len),
-            "owner response binding"
-        );
+        let (len, header_bytes) = read_visit_headers(&mut response, &id)?;
         let mut body = vec![0; len];
         response.read_exact(&mut body)?;
         let received = Instant::now();
@@ -301,5 +563,32 @@ impl VisitClient {
             "connect_tls_ms":ms(begin,connected),"http_ms":ms(connected,received),"verify_derive_ms":ms(received,verified),
             "http_request_bytes":request.len(),"http_header_bytes":header_bytes,"payload_bytes":len,"body_sha256":hex::encode(openssl::sha::sha256(&body))}),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_visit_headers;
+    use std::io::Cursor;
+
+    #[test]
+    fn status_and_headers_share_one_byte_budget() {
+        let prefix = "HTTP/1.0 200 OK\r\nContent-Length: 1\r\nX-Visit: a\r\nPad: ";
+        for size in [8192, 8193] {
+            let packet = format!("{prefix}{}\r\n\r\nx", "p".repeat(size - prefix.len() - 4));
+            let mut reader = Cursor::new(packet.as_bytes());
+            let result = read_visit_headers(&mut reader, "a");
+            if size == 8192 {
+                assert_eq!(result.unwrap(), (1, 8192));
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(reader.position(), 8192);
+        }
+        for prefix in ["HTTP/1.0 200 ", "HTTP/1.0 200 OK\r\nFoo: "] {
+            let mut reader = Cursor::new(format!("{prefix}{}", "p".repeat(9000)));
+            assert!(read_visit_headers(&mut reader, "a").is_err());
+            assert_eq!(reader.position(), 8192);
+        }
     }
 }

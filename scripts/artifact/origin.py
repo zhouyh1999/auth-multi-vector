@@ -1,7 +1,7 @@
 """Authenticated origin for the signed LoTTE manifests, restricted to the timing host."""
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-import hmac,json,os,re,secrets,socket,ssl,subprocess,time
+import fcntl,hmac,json,os,re,secrets,socket,ssl,subprocess,time
 import argparse
 METHODS=('raw','vida_per_token','vida_batched','block_fast')
 SCOPES=('coarse','fine','rerank','all')
@@ -35,11 +35,16 @@ def main():
     expected='Bearer '+token.read_text().strip()
     route = args.dataset if args.dataset.startswith('msmarco') else 'lotte-pooled-dev'
     payload = {}
-    for method in (*METHODS, *UNIFIED_METHODS):
-        for scope in SCOPES:
-            file = args.public / f'{method}.{scope}.bin'
-            if file.is_file():
-                payload[f'/{route}/{method}/{scope}'] = file.read_bytes()
+    directory = os.open(args.public.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_SH)
+        for method in (*METHODS, *UNIFIED_METHODS):
+            for scope in SCOPES:
+                file = args.public / f'{method}.{scope}.bin'
+                if file.is_file():
+                    payload[f'/{route}/{method}/{scope}'] = file.read_bytes()
+    finally:
+        os.close(directory)
     ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version=ctx.maximum_version=ssl.TLSVersion.TLSv1_3
     ctx.num_tickets=0

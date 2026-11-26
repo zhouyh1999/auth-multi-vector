@@ -96,7 +96,7 @@ impl OwnerPhaseClock {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shard {
     pub doc_start: usize,
     pub doc_end: usize,
@@ -105,7 +105,7 @@ pub struct Shard {
     pub raw_offset: u64,
     pub codes_path: PathBuf,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublishedConfig {
     pub dataset: String,
     pub documents: usize,

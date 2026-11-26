@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 
-use gem_lotte_auth_pilot::{Envelope, offline};
+use gem_lotte_auth_pilot::{load_bound_snapshot, offline};
 #[derive(Deserialize)]
 struct Plan {
     policies: Vec<u8>,
@@ -53,6 +53,22 @@ fn atomic_json(path: &Path, value: &Value) -> Result<()> {
 fn main() -> Result<()> {
     let args = env::args().collect::<Vec<_>>();
 
+    if args.len() == 3 && args[1] == "check-population" {
+        let data = Path::new(&args[2]);
+        let cfg = offline::config(data)?;
+        ensure!(
+            offline::is_msmarco(&cfg.dataset),
+            "expected MS MARCO dataset"
+        );
+        let snapshot = load_bound_snapshot(data, &cfg)?;
+        scheme::check_population_snapshot(snapshot.prepared)?;
+        return scheme::check_population_materials(data);
+    }
+    if (args.len() == 3 || args.len() == 4) && args[1] == "publish-dataset" {
+        let data = Path::new(&args[2]);
+        gem_lotte_auth_pilot::workspace_output(&data.join("public"))?;
+        return scheme::publish_dataset_bundles(data, args.get(3).map(Path::new));
+    }
     if args.len() == 4 && args[1] == "check-unified" {
         let report = scheme::check_unified_fixture(Path::new(&args[2]), Path::new(&args[3]))?;
         println!("{}", serde_json::to_string_pretty(&report)?);
@@ -116,11 +132,8 @@ fn main() -> Result<()> {
 
     rayon::ThreadPoolBuilder::new().build_global()?;
     let input = root.join("inputs");
-    let s: Envelope = offline::load_offline(&input.join("offline.compact"))?;
-    ensure!(s.version == 1 && s.input_binding == sha256_file(input.join("input-bindings.json"))?);
-    let trusted: scheme::TrustedSchemeSnapshotV3 =
-        serde_json::from_slice(&fs::read(input.join("trusted.json"))?)?;
-    ensure!(s.prepared.trusted == trusted && s.corpus.dataset == cfg.dataset);
+    let s = load_bound_snapshot(&root, &cfg)?;
+    let trusted = s.prepared.trusted.clone();
     let queries =
         gem_lotte_auth_pilot::corpus_queries(&input, &s.corpus, trusted.signed.manifest.source())?;
     let mapping: Vec<(u64, usize, u16)> = if ms {
@@ -163,9 +176,25 @@ fn main() -> Result<()> {
         );
     }
     let offsets = offline::u64s(&input.join("token-offsets.u64"))?;
-    let refs_path = root.join("native-reference.jsonl");
+    let run = Path::new(&args[3]);
+    let dest = run.join("records");
+    fs::create_dir_all(&dest)?;
+    let id_file = dest.join("identity.json");
+    let previous: Option<Value> = if id_file.try_exists()? {
+        Some(serde_json::from_slice(&fs::read(&id_file)?)?)
+    } else {
+        None
+    };
+    let plan_refs = ms
+        && previous
+            .as_ref()
+            .is_none_or(|v| v["native_reference_scope"] == "plan");
+    let frozen = dest.join("native-reference.jsonl");
+    let shared = root.join("native-reference.jsonl");
+    let reuse = plan_refs && (previous.is_some() || frozen.try_exists()?);
+    let refs_path = if reuse { &frozen } else { &shared };
     let mut refs = BTreeMap::new();
-    for line in BufReader::new(fs::File::open(&refs_path)?).lines() {
+    for line in BufReader::new(fs::File::open(refs_path)?).lines() {
         let reference: Value = serde_json::from_str(&line?)?;
         let id = reference["query_id"].as_u64().context("reference query")? as usize;
         ensure!(reference["snapshot"] == hex::encode(trusted.expected_manifest_digest));
@@ -178,20 +207,29 @@ fn main() -> Result<()> {
         ensure!(refs.insert(id, reference).is_none());
     }
     ensure!(unique.iter().all(|id| refs.contains_key(id)));
-    let run = Path::new(&args[3]);
-    let dest = run.join("records");
-    fs::create_dir_all(&dest)?;
-    let identity = json!({"binary":hex::encode(sha256_file(env::current_exe()?)?),"plan":hex::encode(sha256_file(&plan_path)?),
-        "sample":plan.ids.len(),"source":hex::encode(trusted.expected_manifest_digest),"native_reference":hex::encode(sha256_file(&refs_path)?),
+    if reuse {
+        ensure!(
+            refs.len() == unique.len(),
+            "unexpected run reference coverage"
+        );
+    } else if plan_refs {
+        let mut snapshot = Vec::new();
+        for id in &plan.ids {
+            serde_json::to_writer(&mut snapshot, &refs[id])?;
+            writeln!(snapshot)?;
+        }
+        offline::atomic_bytes(&frozen, &snapshot)?;
+    }
+    let mut identity = json!({"binary":hex::encode(sha256_file(env::current_exe()?)?),"plan":hex::encode(sha256_file(&plan_path)?),
+        "sample":plan.ids.len(),"source":hex::encode(trusted.expected_manifest_digest),"native_reference":hex::encode(sha256_file(if plan_refs { &frozen } else { &shared })?),
         "threads":rayon::current_num_threads(),"cpu_affinity":affinity,"network_mbps":300,"rtt_ms":0,"owner_documents":s.corpus.documents,"client_trust":"fresh_tls_signed_manifests",
         "certificate_sha256":hex::encode(sha256_file(run.join("client-runtime/source.pem"))?),
         "owner_keys_sha256":hex::encode(sha256_file(run.join("client-runtime/anchors.bin"))?)});
-    let id_file = dest.join("identity.json");
-    if id_file.exists() {
-        ensure!(
-            serde_json::from_slice::<Value>(&fs::read(&id_file)?)? == identity,
-            "campaign identity changed"
-        );
+    if plan_refs {
+        identity["native_reference_scope"] = json!("plan");
+    }
+    if let Some(previous) = previous {
+        ensure!(previous == identity, "campaign identity changed");
     } else {
         atomic_json(&id_file, &identity)?;
     }

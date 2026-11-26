@@ -45,6 +45,23 @@ pub(super) fn pop_empty_server(work: FairWork) -> EServer {
         indices: BTreeMap::new(),
     }
 }
+pub(super) fn population_row_book(
+    dir: &PopPath,
+    root: Hash,
+    rows: usize,
+) -> anyhow::Result<EMaterial> {
+    let path = dir.join(format!("book-rows-{}.bin", hex::encode(root)));
+    anyhow::ensure!(
+        std::fs::metadata(&path)?.len() == (rows as u64) * 32,
+        "VIDA codebook row count"
+    );
+    let material = pop_material(0, rows, vec![], pop_read_points(&path)?);
+    anyhow::ensure!(
+        e_leaf(&material)? == root,
+        "VIDA codebook material identity"
+    );
+    Ok(material)
+}
 fn open_population_book(
     book: &mut EServer,
     dir: &PopPath,
@@ -73,18 +90,19 @@ fn open_population_book(
                 && m.leaf_count == 1
         );
         let material = if repr == 0 {
-            pop_material(0, n, book.work.documents[0].clone(), vec![])
+            let material = pop_material(0, n, book.work.documents[0].clone(), vec![]);
+            anyhow::ensure!(e_leaf(&material)? == m.root, "codebook material identity");
+            material
         } else {
             gem_matrix_proof::prepare_projection_generators_v1(m.dimension)?;
-            let points =
-                pop_read_points(&dir.join(format!("book-rows-{}.bin", hex::encode(m.root))))?;
-            anyhow::ensure!(points.len() == n);
-            let decoded = decode_points(&points)?;
-            book.cases
-                .insert(1, e_case(&book.work, 1, points.clone(), decoded, m.root)?);
-            pop_material(0, n, vec![], points)
+            let material = population_row_book(dir, m.root, n)?;
+            let decoded = decode_points(&material.points)?;
+            book.cases.insert(
+                1,
+                e_case(&book.work, 1, material.points.clone(), decoded, m.root)?,
+            );
+            material
         };
-        anyhow::ensure!(e_leaf(&material)? == m.root, "codebook material identity");
         book.materials.insert((1, repr), vec![material]);
     }
     Ok(())

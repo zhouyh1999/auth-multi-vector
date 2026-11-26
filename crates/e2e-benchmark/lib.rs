@@ -8,6 +8,30 @@ pub struct Envelope {
     pub prepared: gem_auth_scheme_multi::compact::PreparedSchemeSnapshotV3,
 }
 
+/// The owner, release checker and service all consume this same on-disk envelope.
+pub fn load_bound_snapshot(
+    root: &std::path::Path,
+    cfg: &offline::PublishedConfig,
+) -> anyhow::Result<Envelope> {
+    let input = root.join("inputs");
+    let envelope: Envelope = offline::load_offline(&input.join("offline.compact"))?;
+    let trusted: gem_auth_scheme_multi::compact::TrustedSchemeSnapshotV3 =
+        serde_json::from_slice(&std::fs::read(input.join("trusted.json"))?)?;
+    anyhow::ensure!(
+        envelope.version == 1
+            && envelope.input_binding == gem_core::sha256_file(input.join("input-bindings.json"))?,
+        "offline input binding"
+    );
+    anyhow::ensure!(
+        envelope.prepared.trusted == trusted && envelope.corpus.dataset == cfg.dataset,
+        "offline snapshot identity"
+    );
+    if offline::is_msmarco(&cfg.dataset) {
+        anyhow::ensure!(&envelope.corpus == cfg, "offline corpus configuration");
+    }
+    Ok(envelope)
+}
+
 pub fn material_owner_key(
     work: &std::path::Path,
     trusted: &gem_auth_scheme_multi::compact::TrustedSchemeSnapshotV3,

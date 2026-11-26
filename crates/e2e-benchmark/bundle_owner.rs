@@ -116,16 +116,11 @@ fn main() -> Result<()> {
 
     let out = Path::new(&args[1]);
     gem_lotte_auth_pilot::workspace_output(out)?;
-    let snapshot: gem::TrustedSchemeSnapshotV3 =
-        serde_json::from_slice(&fs::read(full.join("inputs/trusted.json"))?)?;
-    let envelope: gem_lotte_auth_pilot::Envelope =
-        gem_lotte_auth_pilot::offline::load_offline(&full.join("inputs/offline.compact"))?;
-    anyhow::ensure!(
-        envelope.version == 1
-            && envelope.input_binding
-                == gem_core::sha256_file(full.join("inputs/input-bindings.json"))?
-            && envelope.prepared.trusted == snapshot
-    );
+    let envelope = gem_lotte_auth_pilot::load_bound_snapshot(
+        full,
+        &gem_lotte_auth_pilot::offline::config(full)?,
+    )?;
+    let snapshot = envelope.prepared.trusted.clone();
     // The same offline material-owner key signs both the directory and the stage catalogs.
     let key = gem_lotte_auth_pilot::material_owner_key(full, &snapshot)?;
     let population =

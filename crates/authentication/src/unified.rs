@@ -68,6 +68,59 @@ pub(super) struct UnifiedRelease {
     signature: Vec<u8>,
 }
 impl UnifiedRelease {
+    pub(super) fn check_population_material(
+        &self,
+        bundles: &Path,
+        keys: &[[u8; 32]; 2],
+    ) -> anyhow::Result<()> {
+        let policy = self.manifest.policy;
+        let algorithm = arithmetic(policy);
+        let name = visit_method(algorithm)?;
+        let (source, stages): (TrustedSchemeSnapshotV3, [EAuth; 3]) =
+            e_decode(&std::fs::read(bundles.join(format!("{name}.bin")))?)?;
+        ensure!(
+            source == self.source,
+            "population stage snapshot differs from layout"
+        );
+        let packet = VisitBundle {
+            source,
+            stages: stages.to_vec(),
+        };
+        verify_visit(&e_encode(&packet)?, keys, algorithm, 3)?;
+        let rerank = &stages[2].manifest;
+        let global = format!("global-h{}-r{}.auth", rerank.h, rerank.representation);
+        let path = bundles.with_file_name("native-material").join(global);
+        ensure!(
+            std::fs::read(&path).with_context(|| path.display().to_string())?
+                == e_encode(&stages[2])?,
+            "global rerank signature differs from signed stage"
+        );
+        if !joined_books(policy) {
+            for (i, rows) in book_rows(&self.source).into_iter().enumerate() {
+                let root = self.manifest.books[i];
+                ensure!(
+                    root == stages[i].manifest.root,
+                    "layout and stage codebook roots differ"
+                );
+                if policy == TOKEN_LAYOUT {
+                    population_row_book(bundles, root, rows)?;
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn check_catalog(&self, dir: &Path, key: [u8; 32]) -> anyhow::Result<()> {
+        let m = &self.manifest;
+        let tree: DocumentTreeV3 = e_decode(&std::fs::read(tree_file(dir, m.root))?)?;
+        tree.validate_levels(m.document_count, m.root)?;
+        drop(tree);
+        if let Some(root) = m.postings {
+            let catalog = ClusterCatalog::open(dir, &self.source, key)?
+                .context("missing signed postings directory")?;
+            ensure!(catalog.root() == root, "unified postings root");
+        }
+        Ok(())
+    }
     pub(super) fn joined_root(&self) -> Option<Hash> {
         joined_books(self.manifest.policy).then_some(self.manifest.books[0])
     }
@@ -139,14 +192,7 @@ fn tree_file(dir: &Path, root: Hash) -> std::path::PathBuf {
     dir.join(format!("document-{}.tree", hex::encode(root)))
 }
 
-// The trusted source and material catalogs were signed independently. Rebuild both
-// input roots from their leaves before deriving the new owner-authorized layout.
-pub fn prepare_unified(
-    source: &PreparedSchemeSnapshotV3,
-    native: &Path,
-    out: &Path,
-    key: &SigningKey,
-) -> anyhow::Result<()> {
+fn check_source_documents(source: &PreparedSchemeSnapshotV3) -> anyhow::Result<()> {
     let trusted = &source.trusted;
     validate_trusted_scheme_snapshot_v3(trusted)?;
     let base = trusted.signed.manifest.source();
@@ -157,12 +203,15 @@ pub fn prepare_unified(
             && source.raw_component_hashes.len() == n
     );
     let backend = SchemeBackendV3::FixedRawFp16;
-    let old = source
+    source
+        .raw_tree
+        .validate_levels(base.document_count, base.document_root)?;
+    source
         .index
         .documents
         .par_iter()
         .enumerate()
-        .map(|(i, d)| -> anyhow::Result<_> {
+        .try_for_each(|(i, d)| -> anyhow::Result<()> {
             let meta = &source.metadata[i];
             ensure!(
                 meta.doc_id as usize == i
@@ -177,14 +226,67 @@ pub fn prepare_unified(
                     && backend_component_hash_v3(backend, meta, 3, &d.adjacency)? == h[3],
                 "source fields"
             );
-            Ok(backend_document_leaf_v3(backend, h))
+            ensure!(
+                backend_document_leaf_v3(backend, h) == source.raw_tree.levels[0][i],
+                "source document leaf"
+            );
+            Ok(())
         })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+}
+
+pub fn check_population_snapshot(source: PreparedSchemeSnapshotV3) -> anyhow::Result<()> {
+    check_source_documents(&source)?;
+    let signed = &source.trusted.signed.manifest.source;
+    let public = source.public;
     ensure!(
-        DocumentTreeV3::build(&old)?.root()? == base.document_root,
-        "source document root"
+        source.index.cluster_entries == public.entries
+            && scheme_entries_digest_v3(&public.entries)?
+                == source.trusted.signed.manifest.entries_digest,
+        "offline graph entries"
     );
-    drop(old);
+    ensure!(
+        public.coarse_bits.len() == source.coarse_fixed.len()
+            && public
+                .coarse_bits
+                .par_iter()
+                .zip(&source.coarse_fixed)
+                .all(
+                    |(&bits, &fixed)| gem_core::compact_coordinate_v1(f32::from_bits(bits)).ok()
+                        == Some(fixed)
+                )
+            && public.fine_bits.len() == source.fine_fixed.len()
+            && public
+                .fine_bits
+                .par_iter()
+                .zip(&source.fine_fixed)
+                .all(|(&bits, &fixed)| gem_core::compact_coordinate_v1(
+                    half::f16::from_bits(bits).to_f32()
+                )
+                .ok()
+                    == Some(fixed)),
+        "offline fixed codebooks"
+    );
+    gem_auth_v3::authenticate_public_data_v3(
+        &gem_auth_v3::TrustedSnapshotV3 {
+            owner_public_key: source.trusted.owner_public_key,
+            expected_manifest_digest: gem_auth_v3::manifest_digest_v3(&signed.manifest)?,
+            signed: signed.clone(),
+        },
+        public,
+    )?;
+    Ok(())
+}
+
+pub fn prepare_unified(
+    source: &PreparedSchemeSnapshotV3,
+    native: &Path,
+    out: &Path,
+    key: &SigningKey,
+) -> anyhow::Result<()> {
+    check_source_documents(source)?;
+    let trusted = &source.trusted;
+    let base = trusted.signed.manifest.source();
+    let n = base.document_count as usize;
     let keys = [trusted.owner_public_key, key.verifying_key().to_bytes()];
     let joined_root = publish_joined_codebook(source, out, keys[1])?;
     for (policy, name) in UNIFIED_METHODS {

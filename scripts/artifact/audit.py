@@ -35,12 +35,19 @@ def audit(dataset, work, run, *, recorded_binary=None):
     ident = read(records / 'identity.json')
     require(ident['binary'] == expected_binary and ident['plan'] == digest(run / 'plan.json'),
             'binary or plan identity changed')
-    refs = work / 'native-reference.jsonl'
+    ms = dataset in ('msmarco128', 'msmarco1024')
+    plan_refs = 'native_reference_scope' in ident
+    if plan_refs:
+        require(ms and ident['native_reference_scope'] == 'plan', 'unknown reference scope')
+    refs = (records if plan_refs else work) / 'native-reference.jsonl'
     require(ident['native_reference'] == digest(refs) and ident['certificate_sha256'] ==
             digest(run / 'client-runtime/source.pem') and ident['owner_keys_sha256'] ==
             digest(anchors), 'reference or trust identity changed')
-    native = {r['query_id']: r for r in map(json.loads, refs.read_bytes().splitlines())}
-    ms = dataset in ('msmarco128', 'msmarco1024')
+    lines = refs.read_bytes().splitlines()
+    native = {r['query_id']: r for r in map(json.loads, lines)}
+    require(len(native) == len(lines), 'duplicate native reference')
+    if plan_refs:
+        require(set(native) == set(plan['ids']), 'run reference coverage')
     if ms:
         mapping = read(work / 'inputs/query-rows.json')
         require(set(plan['ids']) <= set(native) <= set(range(len(mapping))), 'MS MARCO native reference coverage')

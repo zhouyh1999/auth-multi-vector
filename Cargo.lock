@@ -397,6 +397,7 @@ dependencies = [
  "hex",
  "ipa",
  "merlin",
+ "nix",
  "openssl",
  "rand",
  "rayon",
