@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from artifact.audit import audit
-from artifact.common import CONFIG, METHODS, binary, ROOT, environment, output, require, within
+from artifact.common import CONFIG, METHODS, binary, ROOT, environment, execute, output, require, within
 from artifact.data import import_lotte, prepare, publish_bundles, reference, validate
 from artifact.run import benchmark, plan_for
 
@@ -60,6 +60,8 @@ def main():
                 import_lotte(args.source, work)
         elif args.command == 'validate-data':
             validate(dataset, work)
+            if not ms and any((work/'inputs'/name).exists() for name in ('trusted.json','offline.compact')):
+                execute('first-visit', 'check-snapshot', work)
         elif args.command == 'prepare':
             prepare(dataset, work)
         elif args.command == 'reference':

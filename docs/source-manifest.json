@@ -133,7 +133,7 @@
    "destination": "crates/authentication/src/first_visit.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/first_visit.rs",
    "source_sha256": "2226bf37b242cd9f93a8f93dfb3dceaf724a9c4e225ec313cab066c32d4a5e32",
-   "delivered_sha256": "1530a1ce226b0ce127d164bd854e560556633e3c25db22dea880b7563b375035",
+   "delivered_sha256": "56c6fb10a70e39dae3db620126cedc70ad4548fd8a0377b723673450802bd157",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Kept TLS 1.3 fresh fetch, manifest signatures and per-scope publication; trust and origin are supplied for this run. Pins the versioned cluster directory for complete block queries at the owner origin. Publishes and verifies signed unified layouts and their audit pins. Validates the content-addressed joined material before publishing Block v2."
@@ -178,7 +178,7 @@
    "destination": "crates/authentication/src/population_owner.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/scheme-block/src/population_owner.rs",
    "source_sha256": "705e4cde8c5bbcc5337c560566b41946ce54b00d823a47dfd01f40010b284ca8",
-   "delivered_sha256": "624d5a78bebaf0649fbde23af5fd24c7e67b2ff4f505e251fad1a8931ce51ed8",
+   "delivered_sha256": "cefdb80477c0644704e635320a0936fb287e4ad3bb1f32350b60519fc9f0d5c0",
    "origin_kind": "experiment",
    "role": "authentication",
    "change": "Retained native row/block commitments and signatures. Checkpoint receipts now bind input bytes, shard bounds, layout, offsets and output file hashes."
@@ -313,7 +313,7 @@
    "destination": "crates/e2e-benchmark/serve_main.rs",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/serve_main.rs",
    "source_sha256": "5f502e4a8b23b7ea63f949e0d167fbbd7ed646d5086a7765ab1c38c4195d9cef",
-   "delivered_sha256": "89f7b8621b0e3865cb79c0c86082974b8ab199bb3e3bb8834d05c4f015ea02a4",
+   "delivered_sha256": "85fd05f077df1cec09e8d00b10159c9151fed5f660a1453b7607c28fe6ac8097",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
    "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Executes the unified comparison plans and sample rejection checks."
@@ -49822,7 +49822,7 @@
    "destination": "scripts/artifact/audit.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "3736325e7b314e69cdd251b597f3859b6a3ab15cc128302b6fc12baf616b0be6",
+   "delivered_sha256": "ebd005f2cdb45a7936543804db327b3ed8019864761049036a0a0189d3466e47",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Checks the cluster pin, byte accounting and the precise scored-document disclosure. Validates the selected layout, roots, proof route and signed origin receipt. Audits shared proof counts, authenticating material and table byte accounting. Recognizes the exact historical plan height map while checking actual request heights."
@@ -49831,7 +49831,7 @@
    "destination": "scripts/artifact/common.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "e235d2264fe56c4d473384f0c0f2ff755b1ed27978421bd6e1cc6852a9587162",
+   "delivered_sha256": "e0463313268fb1edd936c4516340324cb62a9c6c6f421b4aa9096694918e0469",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Registers the four unified layout IDs and names."
@@ -49840,7 +49840,7 @@
    "destination": "scripts/artifact/data.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "7ecbc7c6d9b28c7b7d3cf6b300a7d8625689b5289fb109c8d1e8518a739813a8",
+   "delivered_sha256": "3e51b4ade60298a1138b28b869ad825abd38309598dfbfd814626eb4a3627dfe",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Prepares and publishes the postings and verifies the original frozen LoTTE manifest prefix. Builds and republishes missing unified layout catalogs. Checks the signed directory header and the root-named postings file before reusing the postings layout. Detects separate-codebook checkpoints and recovers partially copied material."
@@ -49867,7 +49867,7 @@
    "destination": "scripts/artifact.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "68595b4ddf11abd09aa3069d63f6cda0f8b133d9e7cc9368913679bb34f7412b",
+   "delivered_sha256": "99f07a6a077de5a8756a0ac569e8ed542e3f76f582b986278bc2d07945cf8900",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Upgrades prepared datasets and checks the new block-request pin against the publication. Defaults to unified comparisons and runs the corresponding fixture verifier."
@@ -49894,7 +49894,7 @@
    "destination": "scripts/tests/test_preparation.py",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "aebc2b6a8315fe10c6f8e091634946f277d69db46bc2f8a86bef4ae020bb6edb",
+   "delivered_sha256": "36fd534de472a7f560398e57842da3ce517b70b660ccd60d5dadfd11464bed80",
    "origin_kind": "new",
    "role": "Local build, preparation, tests, reporting or dependency metadata",
    "change": "Created for this copy. Exercises deterministic unified roots and recovery from a missing document tree. Checks empty full queries and recovery from missing postings files through all four layouts. Covers reused v1 pins and missing or truncated shared codebooks."
@@ -50569,7 +50569,7 @@
    "destination": "scripts/artifact/msmarco.py",
    "source": "Auth-GEM MS MARCO first-million adaptation",
    "source_sha256": null,
-   "delivered_sha256": "80ffac44da37b971dbf33e26a00c582be13888b8e46b517b550407c92d991d5b",
+   "delivered_sha256": "2c6557f9caee1964ee08e4b95fc2c725df1a5e3a99e28875a96ec9af14072236",
    "origin_kind": "new",
    "role": "dataset adapter",
    "change": "Imports pinned first-million indexes, binds original query IDs and document shards, and restores verified public releases."

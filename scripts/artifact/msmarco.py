@@ -1,4 +1,5 @@
 """Import the two pinned Wave16 MS MARCO indexes and align real queries by passage-task query ID."""
+from contextlib import ExitStack
 import csv
 import hashlib
 import json
@@ -10,7 +11,7 @@ import struct
 import tempfile
 import numpy as np
 
-from .common import check_files, digest, execute, read, require, write
+from .common import UNIFIED_METHODS, check_files, digest, execute, packet_names, read, require, write
 
 PROFILES = {
     'msmarco128': (128, 67_162_608, 300, '4e1b6b6df0f9098a144c2ff4202343b6b01c61ad6d981290a93306c0a3c9cdf9'),
@@ -150,68 +151,110 @@ def import_msmarco(dataset, work, graph, vectors, query_map, *, public_only=Fals
             os.fsync(f.fileno())
 
 
+def stage_references(work, source, view, metadata):
+    refs = source / 'native-reference.jsonl'
+    if not refs.is_file():
+        return
+    trusted = bytes(read(view/'inputs/trusted.json')['expected_manifest_digest']).hex()
+    existing = work/'native-reference.jsonl'
+    rows = {}
+    for path in ([existing] if existing.is_file() else []) + [refs]:
+        with path.open() as stream:
+            for line in stream:
+                row = json.loads(line)
+                q = row['query_id']
+                require(type(q) is int and 0 <= q < 6980 and row['snapshot'] == trusted, 'reference identity')
+                require(q not in rows or rows[q] == row, 'conflicting native references')
+                rows[q] = row
+    (metadata/'native-queries').mkdir()
+    with (metadata/'native-reference.jsonl').open('w') as out:
+        for q, row in sorted(rows.items()):
+            write(metadata/f'native-queries/q{q:04}.json', row)
+            out.write(json.dumps(row, separators=(',',':'))+'\n')
+
+
 def restore_msmarco(work, source):
-    """Restore the authenticated release alongside matching imported raw shards."""
-    from .data import check_msmarco_inventory, has_layout_catalog, validate_msmarco_catalog
-    from .common import SCOPES, UNIFIED_METHODS
+    """Validate the proposed release in isolation before installing any part of it."""
+    from .data import check_msmarco_inventory, validate_msmarco_catalog
     require(not source.is_relative_to(work) and not work.is_relative_to(source), 'overlapping release restore')
-    require(read(source/'input-bindings.json') == read(work/'input-bindings.json'), 'release belongs to different inputs')
+    require(read(source/'input-bindings.json') == read(work/'input-bindings.json') ==
+            read(work/'inputs/input-bindings.json'), 'release belongs to different inputs')
     files = read(source/'release-files.json')
     check_msmarco_inventory(files)
-    published = {'public/anchors.bin'}
-    published.update(f'public/{method}.{scope}.bin' for method in UNIFIED_METHODS for scope in SCOPES)
-    auxiliary = {}
-    for name, info in files.items():
-        target = work / name
-        allowed = name in ('inputs/trusted.json','inputs/offline.compact') or Path(name).parts[0] in ('native-material','bundles','public')
-        require(allowed and target.resolve() == target and target.is_relative_to(work), f'invalid release path {name}')
-        if name.startswith('public/'):
-            origin = work if target.is_file() else source
-            check_files(origin, {name: info})
-            if name not in published:
-                auxiliary[name.removeprefix('public/')] = (origin/name, info)
-            continue
-        if target.is_file():
-            check_files(work, {name: info})
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(target.suffix + '.restoring')
-        shutil.copyfile(source/name, tmp)
-        require(identity(tmp) == info, f'restored file digest {name}')
-        tmp.replace(target)
-    require(all(has_layout_catalog(work/'bundles', method) for method in UNIFIED_METHODS), 'incomplete release')
-    validate_msmarco_catalog(work, files)
-    refs = source / 'native-reference.jsonl'
-    rows = None
-    if refs.is_file():
-        trusted = bytes(read(work/'inputs/trusted.json')['expected_manifest_digest']).hex()
-        cache = work/'native-queries'
-        existing = work/'native-reference.jsonl'
-        rows = {}
-        for path in ([existing] if existing.is_file() else []) + [refs]:
-            with path.open() as stream:
-                for line in stream:
-                    row = json.loads(line)
-                    q = row['query_id']
-                    require(isinstance(q,int) and 0 <= q < 6980 and row['snapshot'] == trusted, 'reference identity')
-                    require(q not in rows or rows[q] == row, 'conflicting native references')
-                    rows[q] = row
-    # Only the publisher touches the live public directory, under the same lock as origin.
-    with tempfile.TemporaryDirectory(dir=work, prefix='.restore-extra-') as staging:
-        for name, (original, info) in auxiliary.items():
-            staged = Path(staging) / name
-            staged.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(original, staged)
-            require(identity(staged) == info, f'restored public file digest {name}')
-        execute('first-visit', 'publish-dataset', work, staging)
-    check_files(work/'public', {n[len('public/'):]:v for n,v in files.items() if n.startswith('public/')})
-    if rows is not None:
-        cache.mkdir(exist_ok=True)
-        for q,row in rows.items():
-            write(cache/f'q{q:04}.json', row)
-        tmp = existing.with_suffix('.restoring')
-        with tmp.open('w') as out:
-            for q in sorted(rows):
-                out.write(json.dumps(rows[q], separators=(',',':'))+'\n')
-        tmp.replace(existing)
-    write(work/'release-files.json', files)
+    managed = {'anchors.bin'} | packet_names(UNIFIED_METHODS)
+    # Missing materials use same-device staging for atomic install. The validation view
+    # references already verified files in place, including large preseeded shards.
+    with tempfile.TemporaryDirectory(dir=work, prefix='.restore-') as tmp, tempfile.TemporaryDirectory() as view_dir:
+        stage, view = Path(tmp), Path(view_dir)
+        extra, metadata = stage/'extra', stage/'metadata'
+        extra.mkdir()
+        metadata.mkdir()
+        (view/'inputs').mkdir()
+        for name in ('runner.json','input-bindings.json','token-offsets.u64'):
+            (view/'inputs'/name).symlink_to(work/'inputs'/name)
+        pending = {}
+        for name, info in files.items():
+            target = work/name
+            require(target.resolve() == target, f'invalid restore destination {name}')
+            if name.startswith('public/'):
+                relative = name.removeprefix('public/')
+                if relative in managed:
+                    check_files(source if (source/name).exists() else work, {name: info})
+                else:
+                    origin = work if target.exists() else source
+                    check_files(origin, {name: info})
+                    staged = extra/relative
+                    staged.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(origin/name, staged)
+                    require(identity(staged) == info, f'restored public file digest {name}')
+                continue
+            if target.exists():
+                check_files(work, {name: info})
+                material = target
+            else:
+                original = source/name
+                require(original.resolve() == original and original.is_file(), f'missing restore source {name}')
+                material = stage/'materials'/name
+                material.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(original, material)
+                require(identity(material) == info, f'restored file digest {name}')
+                pending[target] = material
+            link = view/name
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(material)
+        validate_msmarco_catalog(view, files)
+        stage_references(work, source, view, metadata)
+        write(metadata/'release-files.json', files)
+
+        # The artifact CLI holds its dataset lock. Keep exact undo records for the
+        # short install phase. The publisher exchanges the live public directory last.
+        with ExitStack() as undo:
+            for new in metadata.rglob('*'):
+                if new.is_file():
+                    target = work/new.relative_to(metadata)
+                    require(target.resolve() == target, f'invalid metadata destination {target}')
+                    if target.exists():
+                        require(target.is_file(), f'invalid metadata file {target}')
+                        if new.read_bytes() == target.read_bytes():
+                            continue
+                    pending[target] = new
+            for target, staged in pending.items():
+                missing = []
+                parent = target.parent
+                while not parent.exists():
+                    missing.append(parent)
+                    parent = parent.parent
+                for folder in reversed(missing):
+                    folder.mkdir()
+                    undo.callback(folder.rmdir)
+                if target.exists():
+                    saved = stage/'original'/target.relative_to(work)
+                    saved.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, saved)
+                    staged.replace(target)
+                    undo.callback(os.replace, saved, target)
+                else:
+                    staged.replace(target)
+                    undo.callback(target.unlink)
+            execute('first-visit', 'publish-dataset', work, extra)
+            undo.pop_all()

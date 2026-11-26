@@ -50,9 +50,26 @@ fn atomic_json(path: &Path, value: &Value) -> Result<()> {
     Ok(())
 }
 
+fn publication_trust(
+    data: &Path,
+    cfg: &offline::PublishedConfig,
+) -> Result<scheme::TrustedSchemeSnapshotV3> {
+    let snapshot = load_bound_snapshot(data, cfg)?;
+    let trusted = snapshot.prepared.trusted.clone();
+    if offline::is_msmarco(&cfg.dataset) {
+        scheme::check_population_snapshot(snapshot.prepared)?;
+    }
+    Ok(trusted)
+}
+
 fn main() -> Result<()> {
     let args = env::args().collect::<Vec<_>>();
 
+    if args.len() == 3 && args[1] == "check-snapshot" {
+        let data = Path::new(&args[2]);
+        load_bound_snapshot(data, &offline::config(data)?)?;
+        return Ok(());
+    }
     if args.len() == 3 && args[1] == "check-population" {
         let data = Path::new(&args[2]);
         let cfg = offline::config(data)?;
@@ -60,14 +77,14 @@ fn main() -> Result<()> {
             offline::is_msmarco(&cfg.dataset),
             "expected MS MARCO dataset"
         );
-        let snapshot = load_bound_snapshot(data, &cfg)?;
-        scheme::check_population_snapshot(snapshot.prepared)?;
-        return scheme::check_population_materials(data);
+        let trusted = publication_trust(data, &cfg)?;
+        return scheme::check_population_materials(data, &trusted);
     }
     if (args.len() == 3 || args.len() == 4) && args[1] == "publish-dataset" {
         let data = Path::new(&args[2]);
         gem_lotte_auth_pilot::workspace_output(&data.join("public"))?;
-        return scheme::publish_dataset_bundles(data, args.get(3).map(Path::new));
+        let trusted = publication_trust(data, &offline::config(data)?)?;
+        return scheme::publish_dataset_bundles(data, &trusted, args.get(3).map(Path::new), None);
     }
     if args.len() == 4 && args[1] == "check-unified" {
         let report = scheme::check_unified_fixture(Path::new(&args[2]), Path::new(&args[3]))?;
@@ -80,8 +97,19 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if args.len() == 4 && args[1] == "publish" {
-        gem_lotte_auth_pilot::workspace_output(Path::new(&args[3]))?;
-        return scheme::publish_visit_bundles(Path::new(&args[2]), Path::new(&args[3]));
+        let input = Path::new(&args[2]);
+        let out = Path::new(&args[3]);
+        gem_lotte_auth_pilot::workspace_output(out)?;
+        if let Some(data) = out
+            .parent()
+            .filter(|_| out.file_name().is_some_and(|n| n == "public"))
+        {
+            if data.join("inputs").is_dir() {
+                let trusted = publication_trust(data, &offline::config(data)?)?;
+                return scheme::publish_dataset_bundles(data, &trusted, None, Some(input));
+            }
+        }
+        return scheme::publish_visit_bundles(input, out);
     }
     ensure!(args.len() == 4, "usage: first-visit DATA PLAN RUN");
     gem_lotte_auth_pilot::workspace_output(Path::new(&args[3]))?;

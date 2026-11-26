@@ -153,6 +153,138 @@ pub fn population_prepare_shard(
     let basis = PopulationBasis::new(if row_catalog { 1 } else { POP_HEIGHT }, 128)?;
     population_prepare_bound_shard(root, path, s, offsets, 180, &basis, None)
 }
+fn checkpoint_binding(
+    file_digest: Hash,
+    shard: &PopulationShard,
+    h: usize,
+    dimension: usize,
+    max_doc_tokens: usize,
+    bounds: &[u64],
+) -> anyhow::Result<Hash> {
+    let domain = b"auth-gem.population.checkpoint.v1";
+    if dimension == 128 && max_doc_tokens == 180 {
+        Ok(gem_core::hash_serialized(
+            domain,
+            &(file_digest, shard, h, bounds),
+        )?)
+    } else {
+        Ok(gem_core::hash_serialized(
+            domain,
+            &(file_digest, shard, h, dimension, max_doc_tokens, bounds),
+        )?)
+    }
+}
+
+/// Verify the source binding of each checkpoint and its document leaves against
+/// the signed rerank trees. The release inventory separately hashes the outputs.
+pub(super) fn check_population_shards(
+    data: &PopPath,
+    trusted: &TrustedSchemeSnapshotV3,
+    stage_key: [u8; 32],
+) -> anyhow::Result<()> {
+    use anyhow::{Context, ensure};
+    use gem_cli::full_snapshot as offline;
+    let cfg = offline::config(data)?;
+    let input = data.join("inputs");
+    let native = data.join("native-material");
+    let manifest: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(input.join("input-bindings.json"))?)?;
+    for name in ["runner.json", "token-offsets.u64"] {
+        ensure!(
+            manifest[name]["sha256"] == hex::encode(gem_core::sha256_file(input.join(name))?),
+            "input binding for {name}"
+        );
+    }
+    let offsets = offline::u64s(&input.join("token-offsets.u64"))?;
+    let count = trusted.signed.manifest.source().document_count;
+    ensure!(
+        cfg.documents == count as usize
+            && offsets.len() == cfg.documents + 1
+            && offsets.first() == Some(&0)
+            && offsets.last() == Some(&cfg.tokens),
+        "native offset coverage"
+    );
+    let mut cursor = 0;
+    for entry in &cfg.shards {
+        ensure!(
+            entry.doc_start == cursor
+                && entry.doc_end > cursor
+                && entry.doc_end <= cfg.documents
+                && offsets[cursor] == entry.token_start,
+            "native shard coverage"
+        );
+        let shard = PopulationShard {
+            doc_start: cursor,
+            doc_end: entry.doc_end,
+            token_start: entry.token_start,
+            raw_offset: entry.raw_offset.try_into()?,
+        };
+        let name = entry.raw_path.to_str().context("raw shard name")?;
+        let mut raw = [0; 32];
+        hex::decode_to_slice(
+            manifest[name]["sha256"]
+                .as_str()
+                .context("bound raw shard")?,
+            &mut raw,
+        )?;
+        let bounds = &offsets[cursor..=entry.doc_end];
+        ensure!(
+            bounds.windows(2).all(|w| w[1]
+                .checked_sub(w[0])
+                .is_some_and(|n| (1..=u64::from(cfg.max_doc_tokens)).contains(&n))),
+            "native document length"
+        );
+        for (h, marker) in [(1, "row.done"), (POP_HEIGHT, "block.done")] {
+            let binding = checkpoint_binding(
+                raw,
+                &shard,
+                h,
+                cfg.dimension.into(),
+                cfg.max_doc_tokens.into(),
+                bounds,
+            )?;
+            let receipt: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(pop_shard_file(&native, cursor, marker))?)?;
+            ensure!(
+                receipt["input"] == hex::encode(binding),
+                "native checkpoint input mismatch: {cursor}/{marker}"
+            );
+        }
+        cursor = entry.doc_end;
+    }
+    ensure!(cursor == cfg.documents, "incomplete native shards");
+    for (h, repr, name) in [
+        (1, 0, "leaves-raw.bin"),
+        (1, 1, "leaves-1.bin"),
+        (POP_HEIGHT, 1, "leaves-128.bin"),
+    ] {
+        let prefix = native.join(format!("global-h{h}-r{repr}"));
+        let auth: EAuth = e_decode(&std::fs::read(prefix.with_extension("auth"))?)?;
+        e_auth(&auth, stage_key)?;
+        let m = &auth.manifest;
+        ensure!(
+            m.source == trusted.expected_manifest_digest
+                && m.stage == 2
+                && m.h == h
+                && m.representation == repr
+                && m.leaf_count == count,
+            "native rerank manifest"
+        );
+        let tree: gem_auth_v3::DocumentTreeV3 =
+            e_decode(&std::fs::read(prefix.with_extension("tree"))?)?;
+        tree.validate_levels(count, m.root)?;
+        for entry in &cfg.shards {
+            let leaves = std::fs::read(pop_shard_file(&native, entry.doc_start, name))?;
+            ensure!(
+                leaves == tree.levels[0][entry.doc_start..entry.doc_end].as_flattened(),
+                "native leaves differ from signed tree: {}/{name}",
+                entry.doc_start
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn population_prepare_bound_shard(
     root: &PopPath,
     path: &PopPath,
@@ -182,24 +314,14 @@ pub fn population_prepare_bound_shard(
         "source shard digest {}",
         path.display()
     );
-    let binding = if dimension == 128 && max_doc_tokens == 180 {
-        gem_core::hash_serialized(
-            b"auth-gem.population.checkpoint.v1",
-            &(file_digest, s, h, &offsets[s.doc_start..=s.doc_end]),
-        )?
-    } else {
-        gem_core::hash_serialized(
-            b"auth-gem.population.checkpoint.v1",
-            &(
-                file_digest,
-                s,
-                h,
-                dimension,
-                max_doc_tokens,
-                &offsets[s.doc_start..=s.doc_end],
-            ),
-        )?
-    };
+    let binding = checkpoint_binding(
+        file_digest,
+        &s,
+        h,
+        dimension,
+        max_doc_tokens,
+        &offsets[s.doc_start..=s.doc_end],
+    )?;
     let mut outputs = vec![format!("points-{h}.bin"), format!("leaves-{h}.bin")];
     if !row_catalog {
         outputs.extend(["fixed-i16.bin".to_owned(), "leaves-raw.bin".to_owned()]);

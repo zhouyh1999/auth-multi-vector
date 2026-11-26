@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 
 use openssl::{
     ssl::{
@@ -102,10 +103,20 @@ pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Resu
 
 pub fn publish_dataset_bundles(
     data: &VisitPath,
+    trusted: &TrustedSchemeSnapshotV3,
     restored_extras: Option<&VisitPath>,
+    selected: Option<&VisitPath>,
 ) -> anyhow::Result<()> {
-    let trusted = serde_json::from_slice(&std::fs::read(data.join("inputs/trusted.json"))?)?;
-    let packets = publication_packets(&data.join("bundles"), Some(&trusted))?;
+    let bundles = data.join("bundles");
+    let packets = publication_packets(&bundles, Some(trusted))?;
+    if let Some(input) = selected {
+        if input.canonicalize()? != bundles.canonicalize()? {
+            anyhow::ensure!(
+                publication_packets(input, None)? == packets,
+                "supplied bundles differ from the active dataset"
+            );
+        }
+    }
     install_publication(&data.join("public"), &packets, restored_extras)
 }
 
@@ -199,6 +210,13 @@ fn publication_packets(
             }
         }
     }
+    if let Some(trusted) = expected.filter(|_| population_source) {
+        check_population_shards(
+            input.parent().context("missing dataset directory")?,
+            trusted,
+            keys[1],
+        )?;
+    }
     Ok(packets)
 }
 
@@ -218,14 +236,15 @@ fn has_unified_material(input: &VisitPath) -> anyhow::Result<bool> {
     Ok(false)
 }
 
-pub fn check_population_materials(data: &VisitPath) -> anyhow::Result<()> {
-    let trusted: TrustedSchemeSnapshotV3 =
-        serde_json::from_slice(&std::fs::read(data.join("inputs/trusted.json"))?)?;
+pub fn check_population_materials(
+    data: &VisitPath,
+    trusted: &TrustedSchemeSnapshotV3,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         is_population_source(&trusted.signed.manifest),
         "expected population snapshot"
     );
-    publication_packets(&data.join("bundles"), Some(&trusted))?;
+    publication_packets(&data.join("bundles"), Some(trusted))?;
     Ok(())
 }
 
@@ -241,16 +260,46 @@ fn packet_method(name: &std::ffi::OsStr) -> Option<u8> {
         })
 }
 
+fn contains_public_extra(source: &VisitPath, target: &VisitPath) -> anyhow::Result<bool> {
+    use std::fs;
+    let kind = fs::symlink_metadata(source)?.file_type();
+    if kind.is_dir() {
+        if !target.is_dir() {
+            return Ok(false);
+        }
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            if !contains_public_extra(&entry.path(), &target.join(entry.file_name()))? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    } else {
+        anyhow::ensure!(
+            kind.is_file(),
+            "unexpected auxiliary entry: {}",
+            source.display()
+        );
+        Ok(target.is_file()
+            && fs::metadata(source)?.len() == fs::metadata(target)?.len()
+            && gem_core::sha256_file(source)? == gem_core::sha256_file(target)?)
+    }
+}
+
 // Merge ordinary auxiliary files into a private stage. Existing user files win on conflicts
 // by refusing the entire transaction before the public directory is exchanged.
-fn copy_public_extra(source: &VisitPath, target: &VisitPath) -> anyhow::Result<bool> {
+fn copy_public_extra(
+    source: &VisitPath,
+    target: &VisitPath,
+    modes: &mut BTreeMap<std::path::PathBuf, std::fs::Permissions>,
+) -> anyhow::Result<()> {
     use std::fs::{self, File};
     let kind = fs::symlink_metadata(source)?.file_type();
     let new_entry = !target.try_exists()?;
-    let mut added = new_entry;
     if kind.is_dir() {
         if new_entry {
             fs::create_dir(target)?;
+            modes.insert(target.to_owned(), fs::metadata(source)?.permissions());
         } else {
             anyhow::ensure!(
                 target.is_dir(),
@@ -260,10 +309,7 @@ fn copy_public_extra(source: &VisitPath, target: &VisitPath) -> anyhow::Result<b
         }
         for entry in fs::read_dir(source)? {
             let entry = entry?;
-            added |= copy_public_extra(&entry.path(), &target.join(entry.file_name()))?;
-        }
-        if new_entry {
-            fs::set_permissions(target, fs::metadata(source)?.permissions())?;
+            copy_public_extra(&entry.path(), &target.join(entry.file_name()), modes)?;
         }
     } else {
         anyhow::ensure!(
@@ -278,12 +324,33 @@ fn copy_public_extra(source: &VisitPath, target: &VisitPath) -> anyhow::Result<b
                 "conflicting auxiliary publication file: {}",
                 source.display()
             );
-            return Ok(false);
+            return Ok(());
         }
         fs::copy(source, target)?;
     }
     File::open(target)?.sync_all()?;
-    Ok(added)
+    Ok(())
+}
+
+// Only the private stage (or the old directory after exchange) is passed here.
+fn remove_private_stage(stage: &VisitPath) -> std::io::Result<()> {
+    use std::fs;
+    match fs::remove_dir_all(stage) {
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            #[cfg(unix)]
+            for entry in walkdir::WalkDir::new(stage).follow_links(false) {
+                use std::os::unix::fs::PermissionsExt;
+                let entry = entry?;
+                if entry.file_type().is_dir() {
+                    let mut mode = entry.metadata()?.permissions();
+                    mode.set_mode(mode.mode() | 0o700);
+                    fs::set_permissions(entry.path(), mode)?;
+                }
+            }
+            fs::remove_dir_all(stage)
+        }
+        result => result,
+    }
 }
 
 fn install_publication(
@@ -359,37 +426,49 @@ fn install_publication(
             );
         }
     }
+    let mut incoming = Vec::new();
+    if let Some(dir) = restored_extras {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            anyhow::ensure!(
+                name != "anchors.bin" && packet_method(&name).is_none(),
+                "reserved public filename: {:?}",
+                name
+            );
+            if identical {
+                identical = contains_public_extra(&entry.path(), &out.join(&name))?;
+            }
+            incoming.push((entry.path(), name));
+        }
+        if identical {
+            return Ok(());
+        }
+    }
     let stage = parent.join(format!(".visit-publish-{:032x}", rand::random::<u128>()));
     fs::create_dir(&stage)?;
+    let mut committed = false;
     let install = (|| -> anyhow::Result<()> {
         let public_permissions = fs::metadata(if exists { out } else { &stage })?.permissions();
         #[cfg(unix)]
         use std::os::unix::fs::PermissionsExt;
         #[cfg(unix)]
         fs::set_permissions(&stage, fs::Permissions::from_mode(0o700))?;
+        let mut modes = BTreeMap::new();
         for name in extras {
-            copy_public_extra(&out.join(&name), &stage.join(&name))?;
+            copy_public_extra(&out.join(&name), &stage.join(&name), &mut modes)?;
         }
-        if let Some(dir) = restored_extras {
-            let mut added = false;
-            for entry in fs::read_dir(dir)? {
-                let entry = entry?;
-                let name = entry.file_name();
-                anyhow::ensure!(
-                    name != "anchors.bin" && packet_method(&name).is_none(),
-                    "reserved public filename: {:?}",
-                    name
-                );
-                added |= copy_public_extra(&entry.path(), &stage.join(name))?;
-            }
-            if identical && !added {
-                return Ok(());
-            }
+        for (path, name) in incoming {
+            copy_public_extra(&path, &stage.join(name), &mut modes)?;
         }
         for (name, bytes) in packets {
             let mut file = File::create(stage.join(name))?;
             file.write_all(bytes)?;
             file.sync_all()?;
+        }
+        for (path, permissions) in modes.into_iter().rev() {
+            fs::set_permissions(&path, permissions)?;
+            File::open(path)?.sync_all()?;
         }
         fs::set_permissions(&stage, public_permissions)?;
         File::open(&stage)?.sync_all()?;
@@ -410,12 +489,24 @@ fn install_publication(
         } else {
             fs::rename(&stage, out)?;
         }
-        directory.sync_all()?;
+        committed = true;
+        if let Err(error) = directory.sync_all() {
+            eprintln!("publication installed, directory sync failed: {error}");
+        }
         Ok(())
     })();
     // After exchange this private name holds the previous complete publication.
     if stage.exists() {
-        fs::remove_dir_all(&stage)?;
+        if let Err(error) = remove_private_stage(&stage) {
+            if committed {
+                eprintln!(
+                    "publication installed, private stage cleanup failed at {}: {error}",
+                    stage.display()
+                );
+            } else {
+                return Err(error.into());
+            }
+        }
     }
     install
 }

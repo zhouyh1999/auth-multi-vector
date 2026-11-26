@@ -6,7 +6,7 @@ import shutil
 import struct
 import subprocess
 
-from .common import CONFIG, METHODS, SCOPES, UNIFIED_METHODS, check_files, digest, execute, read, require, within, write
+from .common import CONFIG, METHODS, SCOPES, UNIFIED_METHODS, check_files, digest, execute, packet_names, read, require, within, write
 
 # Fixed-width bincode fields of the signed v1 directory: version, source, counts, postings root.
 POSTINGS_DIRECTORY_HEADER = struct.Struct('<I32sII32s')
@@ -23,6 +23,7 @@ def validate(dataset, work):
         require(files == read(work / 'inputs/input-bindings.json'), 'input manifests disagree')
         if (work / 'release-files.json').exists():
             release = read(work / 'release-files.json')
+            check_msmarco_public_names(work/'public')
             validate_msmarco_catalog(work, release)
             check_files(work, release)
         check_files(work / 'inputs', files)
@@ -155,7 +156,18 @@ def prepare(dataset, work):
         shutil.copyfile(fixture / 'native-reference.jsonl', work / 'native-reference.jsonl')
 
 
+def check_msmarco_public_names(public):
+    # A loose legacy packet would also be visible to origin even if absent from the catalog.
+    legacy = packet_names(METHODS)
+    current = {'anchors.bin'} | packet_names(UNIFIED_METHODS)
+    for entry in public.iterdir():
+        require(entry.name not in legacy, f'reserved public filename: {entry.name}')
+        if entry.name in current:
+            require(entry.is_file() and not entry.is_symlink(), f'invalid public packet: {entry.name}')
+
+
 def seal_msmarco(work):
+    check_msmarco_public_names(work/'public')
     require(all(has_layout_catalog(work / 'bundles', m) for m in UNIFIED_METHODS), 'incomplete layout')
     execute('first-visit', 'check-population', work)
     outputs = [work / 'inputs/offline.compact', work / 'inputs/trusted.json']
@@ -169,7 +181,18 @@ def seal_msmarco(work):
 def check_msmarco_inventory(catalog):
     required = {'inputs/trusted.json', 'inputs/offline.compact', 'bundles/anchors.bin',
                 'public/anchors.bin', 'bundles/cluster-postings-v1.directory'}
-    required.update(f'native-material/global-h{h}-r{r}.auth' for h,r in ((1,0), (1,1), (128,1)))
+    allowed_public = {'anchors.bin'} | packet_names(UNIFIED_METHODS)
+    reserved = allowed_public | packet_names(METHODS)
+    for name in catalog:
+        path = Path(name)
+        require(path.as_posix() == name and not path.is_absolute() and '..' not in path.parts
+                and (name in ('inputs/trusted.json','inputs/offline.compact')
+                     or (len(path.parts) >= 2 and path.parts[0] in ('native-material','bundles','public'))),
+                f'invalid release path {name}')
+        if path.parts[0] == 'public' and path.parts[1] in reserved:
+            require(len(path.parts) == 2 and path.name in allowed_public, f'reserved public filename: {name}')
+    required.update(f'native-material/global-h{h}-r{r}.{ext}' for h,r in ((1,0), (1,1), (128,1))
+                    for ext in ('auth','tree'))
     required.update(f'bundles/{m}.{ext}' for m in METHODS + UNIFIED_METHODS for ext in ('bin','pins'))
     require(required <= catalog.keys(), f'missing release material: {sorted(required - catalog.keys())}')
     require(catalog['public/anchors.bin'] == catalog['bundles/anchors.bin'], 'published anchors differ')
@@ -198,7 +221,11 @@ def validate_msmarco_catalog(work, catalog, *, material_checked=False):
         receipts = {}
         for marker in ('row.done','block.done'):
             require(f'{folder}/{marker}' in catalog, 'missing shard receipt')
-            receipts.update(read(work/folder/marker)['files'])
+            info = read(work/folder/marker)['files']
+            row_outputs = {'points-1.bin', 'leaves-1.bin'}
+            expected = row_outputs if marker == 'row.done' else sizes.keys() - row_outputs
+            require(info.keys() == expected, f'shard receipt outputs {start}/{marker}')
+            receipts.update(info)
         require(sizes.keys() == receipts.keys(), f'shard coverage {start}')
         for name, size in sizes.items():
             require(catalog[f'{folder}/{name}'] == {'size':size, 'sha256':receipts[name]}, f'shard material {start}/{name}')

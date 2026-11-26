@@ -2,7 +2,7 @@
 import itertools
 import json
 import math
-from .common import CODES, CONFIG, METHODS, UNIFIED_CODES, UNIFIED_METHODS, SCOPES, binary, digest, read, require, within, write
+from .common import CODES, CONFIG, METHODS, UNIFIED_CODES, UNIFIED_METHODS, SCOPES, binary, digest, packet_names, read, require, within, write
 from .run import plan_for
 
 
@@ -63,7 +63,12 @@ def audit(dataset, work, run, *, recorded_binary=None):
         receipts[r['id']] = r
     count = full = warm = 0
     require({p.name for p in records.glob('q*.jsonl')} == {f'q{i:04}.jsonl' for i in plan['ids']}, 'query files')
-    packets = {f.name: (f.stat().st_size, digest(f)) for f in (work / 'public').glob('*.bin')}
+    packets = {}
+    for name in packet_names([methods[codes.index(code)] for code in plan['policies']],
+                             [SCOPES[i] for i in plan['stages']]):
+        path = work / 'public' / name
+        require(path.is_file() and not path.is_symlink(), f'missing or invalid public packet: {name}')
+        packets[name] = (path.stat().st_size, digest(path))
     cluster_pin = None
     if recorded_binary is None and not unified:
         cluster_pin = ((work / 'public/block_fast.all.bin').read_bytes()[-32:].hex()

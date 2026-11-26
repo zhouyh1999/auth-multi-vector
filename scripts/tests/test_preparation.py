@@ -10,9 +10,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from artifact.audit import audit
 from artifact.common import CONFIG, METHODS, ROOT, SCOPES, UNIFIED_METHODS, binary, digest, environment, execute, read
 from artifact.data import has_layout_catalog, prepare, publish_bundles, reference, seal_msmarco, validate
-from artifact.msmarco import restore_msmarco
+from artifact.msmarco import identity, restore_msmarco
 from artifact.run import benchmark, plan_for
 
 
@@ -26,6 +27,7 @@ class OwnerPreparationTests(unittest.TestCase):
             for path in (work, other):
                 path.mkdir()
             prepare('sample', work)
+            reference('sample', work)
             fixture = shutil.copytree(ROOT/CONFIG['sample']['inputs'], root/'fixture')
             raw = fixture/'raw.npy'
             coords = np.load(raw)
@@ -53,7 +55,9 @@ class OwnerPreparationTests(unittest.TestCase):
                     shutil.copyfile(alternate/path.name, path)
                 rejected = subprocess.run([binary('first-visit'), 'publish', bundles, public], capture_output=True)
                 self.assertNotEqual(rejected.returncode, 0)
-                self.assertIn(b'mixed source snapshots', rejected.stderr)
+                detached = subprocess.run([binary('first-visit'), 'publish', bundles, root/'detached'], capture_output=True)
+                self.assertNotEqual(detached.returncode, 0)
+                self.assertIn(b'mixed source snapshots', detached.stderr)
                 self.assertEqual({p.name:digest(p) for p in public.iterdir()}, before)
                 for path, contents in saved.items():
                     path.write_bytes(contents)
@@ -68,6 +72,27 @@ class OwnerPreparationTests(unittest.TestCase):
             self.assertIn(b'different dataset snapshot', rejected.stderr)
             self.assertEqual(public.stat().st_ino, inode)
             self.assertEqual({p.name:digest(p) for p in public.iterdir()}, before)
+            # The previous reader uses its original materials and the actual live public directory.
+            reader = root/'active-reader'
+            reader.mkdir()
+            for name in ('inputs','native-material'):
+                shutil.copytree(work/name, reader/name)
+            shutil.copytree(root/'original-bundles', reader/'bundles')
+            (reader/'public').symlink_to(public, target_is_directory=True)
+            shutil.copyfile(work/'native-reference.jsonl', reader/'native-reference.jsonl')
+            trust = work/'inputs/trusted.json'
+            original = trust.read_bytes()
+            shutil.copyfile(other/'inputs/trusted.json', trust)
+            with self.assertRaises(subprocess.CalledProcessError):
+                execute('first-visit', 'check-snapshot', work)
+            with self.assertRaises(subprocess.CalledProcessError):
+                execute('first-visit', 'publish', alternate, public)
+            with self.assertRaises(subprocess.CalledProcessError):
+                publish_bundles(work, reuse_catalog=True)
+            self.assertEqual(public.stat().st_ino, inode)
+            self.assertEqual({p.name:digest(p) for p in public.iterdir()}, before)
+            self.verified_full_queries(reader)
+            trust.write_bytes(original)
             publish_bundles(work, reuse_catalog=True)
             self.assertEqual({p.name:digest(p) for p in public.iterdir()}, before)
             reference('sample', work)
@@ -83,6 +108,64 @@ class OwnerPreparationTests(unittest.TestCase):
         for row in rows:
             self.assertTrue(row['verified'] and row['reference_parity'])
         return rows
+
+    def test_restore_rolls_back_if_publisher_rejects_after_material_install(self):
+        # Exercise the restore transaction in the default suite using a small, real publisher.
+        # PopulationReleaseTests independently exercises the full MS MARCO catalog gates.
+        environment('sample')
+        with tempfile.TemporaryDirectory(dir=ROOT/'artifacts') as tmp:
+            root = Path(tmp)
+            work, backup = root/'active', root/'backup'
+            work.mkdir()
+            backup.mkdir()
+            prepare('sample', work)
+            reference('sample', work)
+            public = work/'public'
+            before = {p.name:digest(p) for p in public.iterdir()}
+            inode = public.stat().st_ino
+            (public/'notes').write_text('local notes file')
+            (work/'release-files.json').write_text('{"previous": true}')
+            shutil.copyfile(work/'input-bindings.json', backup/'input-bindings.json')
+            extra = 'public/notes/nested.txt'
+            native = 'native-material/extra/staged.bin'
+            for name in (extra, native):
+                (backup/name).parent.mkdir(parents=True)
+                (backup/name).write_text(name)
+            catalog = {name:identity(backup/name) for name in (extra,native)}
+            (backup/'release-files.json').write_text(json.dumps(catalog))
+            with patch('artifact.data.check_msmarco_inventory'), patch('artifact.data.validate_msmarco_catalog'):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    restore_msmarco(work, backup)
+                self.assertFalse((work/native).parent.exists())
+                self.assertEqual((work/'release-files.json').read_text(), '{"previous": true}')
+                self.assertEqual(public.stat().st_ino, inode)
+                self.assertEqual({n:digest(public/n) for n in before}, before)
+                self.assertFalse(list(work.glob('.visit-publish-*')))
+                self.verified_full_queries(work)
+                del catalog[extra]
+                (backup/'release-files.json').write_text(json.dumps(catalog))
+                restore_msmarco(work, backup)
+            self.assertEqual(read(work/'release-files.json'), catalog)
+            self.assertEqual(identity(work/native), catalog[native])
+            self.assertEqual(public.stat().st_ino, inode)
+            self.assertEqual((public/'notes').read_text(), 'local notes file')
+
+    def test_audit_with_auxiliary_bin_directory(self):
+        environment('sample')
+        with tempfile.TemporaryDirectory(dir=ROOT/'artifacts') as tmp:
+            work = Path(tmp)
+            prepare('sample', work)
+            reference('sample', work)
+            notes = work/'public/previous.bin'
+            notes.mkdir()
+            (notes/'inventory.txt').write_text('previous release')
+            run = benchmark('sample', work, plan_for('sample', 'unified-sample'))
+            audit('sample', work, run)
+            self.assertTrue((run/'audit.json').is_file())
+            packet = work/'public/block_base.all.bin'
+            packet.unlink()
+            with self.assertRaisesRegex(ValueError, 'block_base.all.bin'):
+                audit('sample', work, run)
 
     def test_full_query_with_no_selected_entry(self):
         import numpy as np
@@ -343,6 +426,104 @@ class PopulationReleaseTests(unittest.TestCase):
                 subprocess.run(['cp','--reflink=auto','--', self.source/name, path], check=True)
         execute('first-visit', 'check-population', work)
 
+    def test_native_checkpoint_binding_and_signed_leaves(self):
+        work = self.copy_release('shard', published=True)
+        manifest = work/'release-files.json'
+        saved = manifest.read_bytes()
+        native = Path('native-material/0000000')
+        other = os.environ.get('AUTH_GEM_OTHER_SHARD')
+        if other:
+            # A real owner-produced shard from different input coordinates, with its own receipt.
+            original = Path(other)/native
+            names = [*read(original/'block.done')['files'], 'block.done']
+            subprocess.run(['cp','--reflink=auto','--', *(original/n for n in names), work/native], check=True)
+        else:
+            receipt = read(work/native/'block.done')
+            receipt['input'] = read(work/'native-material/0025000/block.done')['input']
+            (work/native/'block.done').write_text(json.dumps(receipt))
+        manifest.unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            seal_msmarco(work)
+        self.assertFalse(manifest.exists())
+        manifest.write_bytes(saved)
+        for call in (lambda: seal_msmarco(work), lambda: validate('msmarco128', work),
+                     lambda: execute('first-visit','publish-dataset',work)):
+            with self.assertRaises(subprocess.CalledProcessError):
+                call()
+            self.assertEqual(manifest.read_bytes(), saved)
+        # Even a matching input receipt cannot substitute different leaves for the signed tree.
+        shutil.copyfile(self.source/native/'block.done', work/native/'block.done')
+        leaf = work/native/'leaves-128.bin'
+        with leaf.open('r+b') as f:
+            first = f.read(1)
+            f.seek(0)
+            f.write(bytes([first[0] ^ 1]))
+        result = subprocess.run([binary('first-visit'), 'check-population', work], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'native leaves differ from signed tree', result.stderr)
+
+    def test_failed_restore_can_retry_with_correct_backup(self):
+        target = self.copy_release('retry', published=True)
+        offline = Path('inputs/offline.compact')
+        (target/offline).unlink()
+        bad = os.environ.get('AUTH_GEM_LEGACY_BAD')
+        if bad:
+            backup = Path(bad)
+        else:
+            backup = self.copy_release('bad', published=True)
+            with (backup/offline).open('r+b') as f:
+                f.truncate((backup/offline).stat().st_size // 2)
+            catalog = read(backup/'release-files.json')
+            catalog[offline.as_posix()] = identity(backup/offline)
+            (backup/'release-files.json').write_text(json.dumps(catalog))
+        public = target/'public'
+        inode = public.stat().st_ino
+        before = {p.name:digest(p) for p in public.iterdir() if p.is_file()}
+        manifest = (target/'release-files.json').read_bytes()
+        with self.assertRaises(subprocess.CalledProcessError):
+            restore_msmarco(target, backup)
+        self.assertFalse((target/offline).exists())
+        self.assertEqual(list(target.glob('.restore-*')), [])
+        self.assertEqual(before, {p.name:digest(p) for p in public.iterdir() if p.is_file()})
+        self.assertEqual(public.stat().st_ino, inode)
+        self.assertEqual((target/'release-files.json').read_bytes(), manifest)
+        # Serve the surviving publication to a reader with the pre-failure snapshot.
+        # This also exercises a fresh TLS origin after the failed import.
+        reader = self.root/'old-reader'
+        reader.mkdir()
+        for name in ('inputs','native-material','bundles','native-reference.jsonl','native-queries'):
+            (reader/name).symlink_to(self.source/name)
+        (reader/'public').symlink_to(public)
+        run = benchmark('msmarco128', reader, plan_for('msmarco128', 'unified-smoke'))
+        verified = audit('msmarco128', reader, run)
+        self.assertEqual((verified['requests'], verified['matched_receipts']), (12, 12))
+        restore_msmarco(target, self.source)
+        self.assertEqual(public.stat().st_ino, inode)
+        self.assertEqual(identity(target/offline), identity(self.source/offline))
+        self.assertEqual(read(target/'release-files.json'), read(self.source/'release-files.json'))
+
+    def test_reserved_legacy_packet_is_rejected_across_release_paths(self):
+        backup = self.copy_release('reserved', published=True)
+        manifest = backup/'release-files.json'
+        saved = manifest.read_bytes()
+        packet = backup/'public/raw.all.bin'
+        shutil.copyfile(backup/'public/raw_unified.all.bin', packet)
+        with self.assertRaisesRegex(ValueError, 'reserved public filename'):
+            validate('msmarco128', backup)
+        with self.assertRaisesRegex(ValueError, 'reserved public filename'):
+            seal_msmarco(backup)
+        self.assertEqual(manifest.read_bytes(), saved)
+        catalog = read(manifest)
+        catalog['public/raw.all.bin'] = identity(packet)
+        manifest.write_text(json.dumps(catalog))
+        with self.assertRaisesRegex(ValueError, 'reserved public filename'):
+            validate('msmarco128', backup)
+        target = self.copy_release('empty', published=False)
+        with self.assertRaisesRegex(ValueError, 'reserved public filename'):
+            restore_msmarco(target, backup)
+        self.assertFalse((target/'public').exists())
+        self.assertFalse((target/'release-files.json').exists())
+
     def test_restore_signed_publication_with_notes(self):
         backup = self.copy_release('backup', published=True)
         target = self.copy_release('restored', published=False)
@@ -383,4 +564,21 @@ class PopulationReleaseTests(unittest.TestCase):
         self.assertEqual(installed(), expected)
         self.assertEqual((target/note).read_text(), 'different local notes')
         self.assertEqual(unrelated.read_text(), 'local')
+        # Restore a missing signed packet while preserving a nested, owned 0555 directory.
+        (target/note).write_bytes((backup/note).read_bytes())
+        (target/'public/block_base.all.bin').unlink()
+        (target/'release-files.json').unlink()
+        unrelated.parent.chmod(0o555)
+        try:
+            restore_msmarco(target, backup)
+            self.assertEqual(installed(), expected)
+            self.assertEqual(read(target/'release-files.json'), release)
+            self.assertEqual(unrelated.parent.stat().st_mode & 0o777, 0o555)
+            inode = (target/'public').stat().st_ino
+            restore_msmarco(target, backup)
+            self.assertEqual((target/'public').stat().st_ino, inode)
+            self.assertEqual(unrelated.read_text(), 'local')
+            self.assertEqual(list(target.glob('.visit-publish-*')), [])
+        finally:
+            unrelated.parent.chmod(0o700)
 

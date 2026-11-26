@@ -19,6 +19,10 @@ UNIFIED_CODES = (10, 11, 15, 16)
 SCOPES = ('coarse', 'fine', 'rerank', 'all')
 
 
+def packet_names(methods, scopes=SCOPES):
+    return {f'{method}.{scope}.bin' for method in methods for scope in scopes}
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
