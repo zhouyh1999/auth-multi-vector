@@ -277,10 +277,10 @@
    "destination": "crates/e2e-benchmark/Cargo.toml",
    "source": "hkbu-csr35:/tmp/local/csyhzhou/test_rag/lotte-first-visit-four-20261124-csr35/Cargo.toml",
    "source_sha256": "2ca35cd8facdf3b52a2f45ca9afec0ee6a39f03d4ab515aa879bd1d92f8a0396",
-   "delivered_sha256": "514d1d9cf9396078144b36842b9aa941c759f7166de07ce6e345c816971ceea5",
+   "delivered_sha256": "b225acad3119d42b899926e1f724ca1b1ddcc92dc03d81c80f5c7573c6389b33",
    "origin_kind": "experiment",
    "role": "e2e-benchmark",
-   "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract."
+   "change": "Workspace-relative data resolution, independent run/trust state and dataset-driven execution; retained the measured codec and fixed-point contract. Registers the query-only gem-recall executable."
   },
   {
    "destination": "crates/e2e-benchmark/bundle_owner.rs",
@@ -50380,10 +50380,10 @@
    "destination": "README.md",
    "source": "Auth-GEM reorganization",
    "source_sha256": null,
-   "delivered_sha256": "d156b8d056bb2477b2036799d4805f2dc94f452a33383f274c4f19626258280a",
+   "delivered_sha256": "330e18a1f0aa656ba9e4aba236d4b8fd0d9563e57ea477a3f403a938061f0339",
    "origin_kind": "new",
    "role": "Build instructions or migration evidence",
-   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names. Documents the v2 combined codebook, diagnostic scopes, migration and v1 archive. Links to the 512-query Block v1/v2 controlled comparison."
+   "change": "Created for this copy. Documented the block query protocol, dataset upgrade and verification counters. Documents the four unified layouts, their authentication paths and historical plan names. Documents the v2 combined codebook, diagnostic scopes, migration and v1 archive. Links to the 512-query Block v1/v2 controlled comparison. Documents the fixed-point query-only recall sweep and its outputs."
   },
   {
    "destination": "config.toml",
@@ -50582,6 +50582,33 @@
    "origin_kind": "new",
    "role": "experimental evidence",
    "change": "CSR38 real-query and public-restore records for both encoders, signed manifests, native replay, transfer receipts and local source checks."
+  },
+  {
+   "destination": "crates/e2e-benchmark/recall.rs",
+   "source": "Auth-GEM query-only recall sweep",
+   "source_sha256": null,
+   "delivered_sha256": "c5846ac0e6597e2f1f7778d5e919f870ae0da3f9b943525e98b1a6673eaf735e",
+   "origin_kind": "new",
+   "role": "query-only benchmark",
+   "change": "Runs fixed-point GEM over a search-parameter grid and emits ranked document IDs."
+  },
+  {
+   "destination": "scripts/recall.py",
+   "source": "Auth-GEM query-only recall sweep",
+   "source_sha256": null,
+   "delivered_sha256": "c935582ffc2d4d58ef9b26663315986e554dcf1b68e41e0f5caee0c98a3ceeb5",
+   "origin_kind": "new",
+   "role": "recall evaluation",
+   "change": "Matches canonical queries to exact MaxSim ground truth and reports per-setting mean recall."
+  },
+  {
+   "destination": "scripts/tests/test_recall.py",
+   "source": "Auth-GEM query-only recall sweep",
+   "source_sha256": null,
+   "delivered_sha256": "7ffad4884065f7ff03d7320d0ad00493a6a78052b2e8ce38b1e13ddbfb994670",
+   "origin_kind": "new",
+   "role": "recall tests",
+   "change": "Checks recall cutoffs, short rankings, parameter limits, sample selection and encoder-row alignment."
   }
  ],
  "source_updates": [

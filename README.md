@@ -67,6 +67,22 @@ bash scripts/isolated.sh "$py" tools/check_native.py results/native/lotte-refere
     results/lotte/smoke-6azegpv9 results/lotte/prefix512-hg0oo473
 ```
 
+## 只测 GEM 查询的 Recall
+
+在 Linux 上，使用已经准备好的 `inputs/offline.compact`、查询、原始向量分片，以及同一语料的全库精确 Top-400 NPZ。将 `GT_DIR` 指向三份 NPZ 所在目录。程序默认读取 `artifacts/<dataset>/`，也可以用 `--work DIR` 指定已有数据目录。
+
+```sh
+cargo build --release --locked --offline --bin gem-recall
+py=artifacts/acceptance/venv/bin/python
+"$py" scripts/recall.py --dataset lotte --gt "$GT_DIR/lotte128.npz" \
+    --rows 0,2857 --setting 4,1024,1024 --setting 4,1024,256
+"$py" scripts/recall.py --dataset msmarco1024 --gt "$GT_DIR/msmarco1024.npz" --sample 256 --seed 42
+```
+
+`--setting T,EF,RERANK` 可重复指定，分别表示每个查询 token 的选簇数、图搜索宽度和重排候选数。默认返回前 100 篇，以 `(4,1024,1024)` 为基准扫选簇数 2/4/8/16、搜索宽度 1024/2048/4096，并在宽度 2048 下扫重排数 256/512/1024/2048。可用 `--k` 和 `--at` 指定返回数和 Recall 截断位置，例如 `--k 400 --at 10,100,400`。每组均须满足 `K ≤ RERANK ≤ EF`。查询选择支持 `--rows` 指定标准行号、`--prefix 512`、`--sample N` 和 `--all`。
+
+每次成功运行都会在 `results/<dataset>/recall-*/` 保存 `summary.csv`（每组参数、每个 K 的平均 Recall）、`per-query.jsonl`（原始查询 ID、编码行号、排名和各 K 的命中数）、`plan.json` 和 `index.json`。每条查询以返回前 K 与精确前 K 的共同文档数除以 K，再对选定查询等权平均。程序按查询复用码本打分、相同搜索宽度与选簇数的图遍历，以及重复候选的定点 MaxSim 分数。本入口用于测召回率，端到端延迟由认证 benchmark 单独测量。
+
 ## 当前比较的四种方法
 
 | 方法 | 线路值 | 每篇文档的重排材料 | 簇归属的认证位置 |

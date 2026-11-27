@@ -52,5 +52,9 @@ name = "gem-reference"
 path = "reference.rs"
 
 [[bin]]
+name = "gem-recall"
+path = "recall.rs"
+
+[[bin]]
 name="check-historical"
 path="historical.rs"
