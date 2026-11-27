@@ -176,7 +176,7 @@ fn checkpoint_binding(
 }
 
 /// Verify the source binding of each checkpoint and its document leaves against
-/// the signed rerank trees. The release inventory separately hashes the outputs.
+/// the signed rerank trees, including the checkpoint outputs actually used by queries.
 pub(super) fn check_population_shards(
     data: &PopPath,
     trusted: &TrustedSchemeSnapshotV3,
@@ -249,6 +249,44 @@ pub(super) fn check_population_shards(
                 receipt["input"] == hex::encode(binding),
                 "native checkpoint input mismatch: {cursor}/{marker}"
             );
+            let tokens = bounds.last().unwrap() - bounds[0];
+            let blocks: u64 = bounds
+                .windows(2)
+                .map(|w| (w[1] - w[0]).div_ceil(h as u64))
+                .sum();
+            let leaf_bytes = 32 * (entry.doc_end - cursor) as u64;
+            let mut outputs = vec![
+                (
+                    format!("points-{h}.bin"),
+                    blocks.checked_mul(32).context("point file size")?,
+                ),
+                (format!("leaves-{h}.bin"), leaf_bytes),
+            ];
+            if h == POP_HEIGHT {
+                outputs.push((
+                    "fixed-i16.bin".into(),
+                    tokens
+                        .checked_mul(2 * u64::from(cfg.dimension))
+                        .context("fixed file size")?,
+                ));
+                outputs.push(("leaves-raw.bin".into(), leaf_bytes));
+            }
+            let files = receipt["files"]
+                .as_object()
+                .context("native checkpoint outputs")?;
+            ensure!(
+                files.len() == outputs.len(),
+                "native checkpoint output count: {cursor}/{marker}"
+            );
+            for (name, size) in outputs {
+                let path = pop_shard_file(&native, cursor, &name);
+                ensure!(
+                    std::fs::metadata(&path)?.len() == size
+                        && files.get(&name).and_then(|v| v.as_str())
+                            == Some(hex::encode(gem_core::sha256_file(&path)?).as_str()),
+                    "native checkpoint output mismatch: {cursor}/{name}"
+                );
+            }
         }
         cursor = entry.doc_end;
     }

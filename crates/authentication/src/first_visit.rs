@@ -97,8 +97,31 @@ pub(super) fn visit_keys(data: &[u8]) -> anyhow::Result<[[u8; 32]; 2]> {
     anyhow::ensure!(data.len() == 64, "two long-term owner public keys");
     Ok([data[..32].try_into()?, data[32..].try_into()?])
 }
+/// Old releases identify their dataset outside public, even with inputs offline.
+pub fn dataset_public_parent(out: &VisitPath) -> anyhow::Result<Option<&VisitPath>> {
+    if let Some(parent) = out
+        .parent()
+        .filter(|_| out.file_name().is_some_and(|n| n == "public"))
+    {
+        for name in [
+            ".published-dataset",
+            "inputs",
+            "input-bindings.json",
+            "release-files.json",
+            "native-material",
+        ] {
+            match std::fs::symlink_metadata(parent.join(name)) {
+                Ok(_) => return Ok(Some(parent)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Ok(None)
+}
+
 pub fn publish_visit_bundles(input: &VisitPath, out: &VisitPath) -> anyhow::Result<()> {
-    install_publication(out, &publication_packets(input, None)?, None)
+    install_publication(out, &publication_packets(input, None)?, None, false)
 }
 
 pub fn publish_dataset_bundles(
@@ -117,7 +140,7 @@ pub fn publish_dataset_bundles(
             );
         }
     }
-    install_publication(&data.join("public"), &packets, restored_extras)
+    install_publication(&data.join("public"), &packets, restored_extras, true)
 }
 
 fn publication_packets(
@@ -357,6 +380,7 @@ fn install_publication(
     out: &VisitPath,
     packets: &BTreeMap<String, Vec<u8>>,
     restored_extras: Option<&VisitPath>,
+    dataset: bool,
 ) -> anyhow::Result<()> {
     use std::fs::{self, File};
     let parent = out
@@ -380,6 +404,23 @@ fn install_publication(
     let directory = File::open(parent)?;
     // Origins take the shared side only while loading their in-memory snapshot.
     directory.lock()?;
+    anyhow::ensure!(
+        dataset || dataset_public_parent(out)?.is_none(),
+        "dataset publication requires bound inputs"
+    );
+    let marker = parent.join(".published-dataset");
+    let record_dataset = || -> std::io::Result<bool> {
+        if !dataset {
+            return Ok(false);
+        }
+        match File::create_new(&marker) {
+            Ok(_) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && marker.is_file() => {
+                Ok(false)
+            }
+            Err(e) => Err(e),
+        }
+    };
     let exists = out.try_exists()?;
     let mut extras = Vec::new();
     let mut identical = exists;
@@ -417,6 +458,7 @@ fn install_publication(
         }
         identical &= matching == packets.len();
         if identical && restored_extras.is_none() {
+            record_dataset()?;
             return Ok(());
         }
         if let Some(name) = auxiliary_dir {
@@ -442,12 +484,14 @@ fn install_publication(
             incoming.push((entry.path(), name));
         }
         if identical {
+            record_dataset()?;
             return Ok(());
         }
     }
     let stage = parent.join(format!(".visit-publish-{:032x}", rand::random::<u128>()));
     fs::create_dir(&stage)?;
     let mut committed = false;
+    let mut new_marker = false;
     let install = (|| -> anyhow::Result<()> {
         let public_permissions = fs::metadata(if exists { out } else { &stage })?.permissions();
         #[cfg(unix)]
@@ -472,6 +516,7 @@ fn install_publication(
         }
         fs::set_permissions(&stage, public_permissions)?;
         File::open(&stage)?.sync_all()?;
+        new_marker = record_dataset()?;
         if exists {
             #[cfg(all(target_os = "linux", target_env = "gnu"))]
             {
@@ -495,6 +540,9 @@ fn install_publication(
         }
         Ok(())
     })();
+    if new_marker && !committed {
+        fs::remove_file(marker)?;
+    }
     // After exchange this private name holds the previous complete publication.
     if stage.exists() {
         if let Err(error) = remove_private_stage(&stage) {

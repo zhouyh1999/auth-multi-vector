@@ -48,13 +48,11 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         if args.command == 'import':
             if ms:
-                from artifact.msmarco import import_msmarco, restore_msmarco
+                from artifact.msmarco import import_msmarco
                 backup = args.source.resolve(strict=True) if args.source else None
                 graph = args.graph or (backup / 'inputs/index.v3' if backup else None)
                 mapping = args.query_map or (backup / 'inputs/query-row-mapping.json' if backup else None)
-                import_msmarco(dataset, work, graph, args.vectors, mapping, public_only=bool(backup))
-                if backup:
-                    restore_msmarco(work, backup)
+                import_msmarco(dataset, work, graph, args.vectors, mapping, backup=backup)
             else:
                 require(dataset == 'lotte' and args.source, 'import needs --dataset lotte --source DIR')
                 import_lotte(args.source, work)

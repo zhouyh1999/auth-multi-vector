@@ -15,7 +15,12 @@ use gem_lotte_auth_pilot::{Envelope, offline};
 
 fn main() -> Result<()> {
     let out = env::args().nth(1).context("expected campaign directory")?;
-    gem_lotte_auth_pilot::workspace_output(Path::new(&out))?;
+    // During restore the input view is private and read-only. Recompute exactly
+    // the requested reference rows from it, bypassing both live cache files.
+    let verify = env::args().nth(2).as_deref() == Some("--verify-ids");
+    if !verify {
+        gem_lotte_auth_pilot::workspace_output(Path::new(&out))?;
+    }
     let out = Path::new(&out).canonicalize()?;
     let input = out.join("inputs");
     let snapshot: Envelope = offline::load_offline(&input.join("offline.compact"))?;
@@ -40,7 +45,7 @@ fn main() -> Result<()> {
     );
     let query_count = queries.len();
     let mut wanted = std::collections::BTreeSet::new();
-    if env::args().nth(2).as_deref() == Some("--ids") {
+    if verify || env::args().nth(2).as_deref() == Some("--ids") {
         ensure!(is_ms);
         for v in env::args().nth(3).context("query ids")?.split(',') {
             let id: usize = v.parse()?;
@@ -51,23 +56,31 @@ fn main() -> Result<()> {
         wanted.extend(0..query_count);
     }
     let cache = out.join("native-queries");
-    if is_ms {
+    if is_ms && !verify {
         fs::create_dir_all(&cache)?;
     }
     let tmp = outpath.with_extension("pending");
-    let mut writer = fs::File::create(&tmp)?;
+    let mut file = if verify {
+        None
+    } else {
+        Some(fs::File::create(&tmp)?)
+    };
+    let mut stdout = std::io::stdout().lock();
     for (id, query) in queries.into_iter().enumerate() {
         ensure!(query.query_id == id as u64);
-        let file = cache.join(format!("q{id:04}.json"));
+        let cached = cache.join(format!("q{id:04}.json"));
+        if verify && !wanted.contains(&id) {
+            continue;
+        }
         let query_sha = hex::encode(hash_serialized(b"query", &query)?);
-        if is_ms && file.is_file() {
-            let row: serde_json::Value = serde_json::from_reader(fs::File::open(&file)?)?;
+        if is_ms && !verify && cached.is_file() {
+            let row: serde_json::Value = serde_json::from_reader(fs::File::open(&cached)?)?;
             ensure!(
                 row["query_id"] == id
                     && row["query_sha256"] == query_sha
                     && row["snapshot"] == hex::encode(s.trusted.expected_manifest_digest)
             );
-            writeln!(writer, "{}", row)?;
+            writeln!(file.as_mut().unwrap(), "{}", row)?;
             continue;
         }
         if !wanted.contains(&id) {
@@ -123,8 +136,13 @@ fn main() -> Result<()> {
         let row = json!({"query_id":id,"query_sha256":query_sha,"snapshot":hex::encode(s.trusted.expected_manifest_digest),
             "execution_digest":digest,"candidates":ids.len(),"result_count":ranking.len(),"ranking":ranking,"candidate_ids":ids,"stage_digests":stage_digests,
             "rerank_tokens":matrices.iter().map(|x|x.1).sum::<usize>(),"query_tokens":tokens,"dimension":dimension});
+        if verify {
+            writeln!(stdout, "{}", row)?;
+            continue;
+        }
+        let writer = file.as_mut().unwrap();
         if is_ms {
-            offline::json_write(&file, &row)?;
+            offline::json_write(&cached, &row)?;
         }
         writeln!(writer, "{}", row)?;
         if (id + 1) % 100 == 0 {
@@ -132,7 +150,9 @@ fn main() -> Result<()> {
             eprintln!("verified native reference {}/{}", id + 1, query_count);
         }
     }
-    writer.sync_all()?;
-    fs::rename(tmp, outpath)?;
+    if let Some(writer) = file {
+        writer.sync_all()?;
+        fs::rename(tmp, outpath)?;
+    }
     Ok(())
 }

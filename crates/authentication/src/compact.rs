@@ -78,7 +78,8 @@ pub use unified::{
 #[path = "regression.rs"]
 mod regression;
 pub use first_visit::{
-    VisitClient, check_population_materials, publish_dataset_bundles, publish_visit_bundles,
+    VisitClient, check_population_materials, dataset_public_parent, publish_dataset_bundles,
+    publish_visit_bundles,
 };
 pub use population_owner::{
     PopulationBasis, PopulationShard, population_prepare_bound_shard, population_prepare_shard,

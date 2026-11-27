@@ -8,10 +8,11 @@ from pathlib import Path
 import secrets
 import shutil
 import struct
+import subprocess
 import tempfile
 import numpy as np
 
-from .common import UNIFIED_METHODS, check_files, digest, execute, packet_names, read, require, write
+from .common import UNIFIED_METHODS, binary, check_files, digest, execute, packet_names, read, require, write
 
 PROFILES = {
     'msmarco128': (128, 67_162_608, 300, '4e1b6b6df0f9098a144c2ff4202343b6b01c61ad6d981290a93306c0a3c9cdf9'),
@@ -23,41 +24,8 @@ def identity(path):
     return {'size': path.stat().st_size, 'sha256': digest(path)}
 
 
-def import_msmarco(dataset, work, graph, vectors, query_map, *, public_only=False):
-    dim, tokens, doc_limit, graph_hash = PROFILES[dataset]
-    docs = 1_000_000
-    require(all(path is not None for path in (graph, vectors, query_map)),
-            'import needs --graph INDEX --vectors DATASET_ROOT --query-map query-row-mapping.json')
-    inputs = work / 'inputs'
-    inputs.mkdir(exist_ok=True)
-    files = {}
-
-    def install(source, name, expected=None):
-        target = inputs / name
-        info = identity(source)
-        require(expected is None or info['sha256'] == expected, f'unexpected source: {source}')
-        if target.exists():
-            check_files(inputs, {name: info})
-        else:
-            tmp = target.with_suffix(target.suffix + '.importing')
-            shutil.copyfile(source, tmp)
-            require(identity(tmp) == info, f'copy changed: {name}')
-            tmp.replace(target)
-        files[name] = info
-        return target
-
-    def generated(name, data):
-        target = inputs / name
-        if target.exists():
-            require(target.read_bytes() == data, f'existing input changed: {name}')
-        else:
-            tmp = target.with_suffix(target.suffix + '.importing')
-            tmp.write_bytes(data)
-            tmp.replace(target)
-        files[name] = identity(target)
-
-    install(graph, 'index.v3', graph_hash)
-    mapping = read(install(query_map, 'query-row-mapping.json'))
+def checked_mapping(path):
+    mapping = read(path)
     require(len(mapping) == 6980 and all(row['colbert_query_row'] == i for i, row in enumerate(mapping))
             and len({int(row['original_query_id']) for row in mapping}) == len(mapping), 'query mapping')
     ordering = hashlib.sha256()
@@ -65,6 +33,95 @@ def import_msmarco(dataset, work, graph, vectors, query_map, *, public_only=Fals
         ordering.update(struct.pack('<QII', int(row['original_query_id']), row['colbert_query_row'], row['bge_query_row']))
     require(ordering.hexdigest() == '3e2cbd2ff15221104ba128373429cfa447bd94bebbf245e2afd6c4399416c14b',
             'frozen query ID order')
+    return mapping
+
+
+def ensure_directory(path, undo):
+    if not path.is_dir():
+        ensure_directory(path.parent, undo)
+        path.mkdir()
+        undo.callback(path.rmdir)
+
+
+def install_pending(work, stage, pending, undo):
+    for target, staged in pending.items():
+        require(target.resolve() == target and target.is_relative_to(work), f'invalid destination {target}')
+        ensure_directory(target.parent, undo)
+        if target.exists():
+            require(target.is_file(), f'invalid destination file {target}')
+            # Keep the old inode while the staged file atomically replaces its name.
+            saved = stage/'original'/target.relative_to(work)
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            os.link(target, saved)
+            staged.replace(target)
+            undo.callback(os.replace, saved, target)
+        else:
+            staged.replace(target)
+            undo.callback(target.unlink)
+
+
+def import_msmarco(dataset, work, graph, vectors, query_map, *, public_only=False, backup=None):
+    require(all(path is not None for path in (graph, vectors, query_map)),
+            'import needs --graph INDEX --vectors DATASET_ROOT --query-map query-row-mapping.json')
+    if backup:
+        require(not backup.is_relative_to(work) and not work.is_relative_to(backup), 'overlapping release restore')
+    with tempfile.TemporaryDirectory(dir=work, prefix='.import-') as tmp, ExitStack() as undo:
+        stage = Path(tmp)
+        pending = stage_inputs(dataset, work, graph, vectors, query_map, stage, backup)
+        install_pending(work, stage, pending, undo)
+        prepare_owner_directories(work, undo, create_key=not (public_only or backup))
+        if backup:
+            restore_msmarco(work, backup)
+        undo.pop_all()
+
+
+def stage_inputs(dataset, work, graph, vectors, query_map, stage, backup):
+    dim, tokens, doc_limit, graph_hash = PROFILES[dataset]
+    docs = 1_000_000
+    inputs = work/'inputs'
+    pending, files = {}, {}
+    bindings = read(backup/'input-bindings.json') if backup else None
+    binding_paths = (inputs/'input-bindings.json', work/'input-bindings.json')
+    for path in binding_paths:
+        if bindings is not None and path.exists():
+            require(read(path) == bindings, 'input binding changed')
+
+    def install(source, name, expected=None):
+        target = inputs/name
+        info = identity(source)
+        require(expected is None or info['sha256'] == expected, f'unexpected source: {source}')
+        if bindings is not None:
+            require(bindings.get(name) == info, f'backup input binding: {name}')
+        files[name] = info
+        if target.exists():
+            require(target.resolve() == target and target.is_file(), f'invalid input path {name}')
+            if target.stat().st_size == info['size'] and (source.samefile(target) or digest(target) == info['sha256']):
+                return target
+            # The candidate must match the backup binding and the complete release
+            # must pass its offline check before this replacement can be committed.
+            require(bindings is not None, f'existing input changed: {name}')
+        staged = stage/name
+        shutil.copyfile(source, staged)
+        require(identity(staged) == info, f'copy changed: {name}')
+        pending[target] = staged
+        return staged
+
+    def generated(name, data):
+        target = inputs/name
+        files[name] = {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()}
+        if bindings is not None:
+            require(bindings.get(name) == files[name], f'backup input binding: {name}')
+        if target.exists():
+            require(target.resolve() == target and target.is_file(), f'invalid input path {name}')
+            if target.read_bytes() == data:
+                return
+            require(bindings is not None, f'existing input changed: {name}')
+        staged = stage/name
+        staged.write_bytes(data)
+        pending[target] = staged
+
+    install(graph, 'index.v3', graph_hash)
+    mapping = checked_mapping(install(query_map, 'query-row-mapping.json'))
     if dim == 128:
         qpath = install(vectors / 'qdata/qembs.npy', 'queries.npy',
                         '4e0817b541ee8af37a179a8d207421475430ca3d45f3f09944c772a2c3941428')
@@ -133,39 +190,100 @@ def import_msmarco(dataset, work, graph, vectors, query_map, *, public_only=Fals
                queries=len(rows), fine='index.v3', coarse='index.v3', queries_npy='queries.npy',
                graph_dir='.', graph_origin='local-wave16', degree_cap=48, query_ids='query-rows.json', shards=shards)
     generated('runner.json', json.dumps(cfg, indent=2).encode())
-    for dest in (inputs / 'input-bindings.json', work / 'input-bindings.json'):
+    require(bindings is None or files == bindings, 'backup input coverage')
+    for i, dest in enumerate(binding_paths):
+        staged = stage/f'bindings-{i}.json'
+        if backup:
+            original = backup/dest.relative_to(work)
+            if not original.is_file():
+                original = backup/'input-bindings.json'
+            # The envelope commits to the serialized bytes, including key order.
+            shutil.copyfile(original, staged)
+            require(read(staged) == files, 'backup input binding changed')
+        else:
+            write(staged, files)
         if dest.exists():
             require(read(dest) == files, 'input binding changed')
-        else:
-            write(dest, files)
+            if not backup or dest.read_bytes() == staged.read_bytes():
+                continue
+        pending[dest] = staged
+    return pending
+
+
+def prepare_owner_directories(work, undo, *, create_key):
     for subdir in ('imported', 'owner-private', 'checkpoints/raw', 'snapshots/raw/client', 'snapshots/raw/server',
                    'snapshots/compact/client', 'snapshots/compact/server'):
-        (work / subdir).mkdir(parents=True, exist_ok=True)
+        ensure_directory(work/subdir, undo)
     key = work / 'owner-private/owner.key'
-    if not public_only and not key.is_file():
+    if create_key and not key.is_file():
         require(not (work / 'snapshots/raw/client/trusted.json').exists() and not any((work/'checkpoints/raw').iterdir()),
                 'restore the original owner key')
         with os.fdopen(os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as f:
+            undo.callback(key.unlink)
             f.write(secrets.token_bytes(32))
             f.flush()
             os.fsync(f.fileno())
 
 
+def verified_reference(expected, incoming, local):
+    canonical = json.dumps(expected, sort_keys=True)
+
+    def matches(row):
+        if not isinstance(row, dict):
+            return False
+        fields = {k: row.get(k) for k in expected}
+        return json.dumps(fields, sort_keys=True) == canonical
+
+    # Every supplied copy must agree with the recomputation. An incoming valid
+    # row can repair an invalid local copy; preserve extensions on valid rows.
+    selected = incoming or local
+    q = expected['query_id']
+    require(all(matches(row) for row in selected), f'invalid native reference {q}')
+    valid_local = [row for row in local if matches(row)] if incoming else []
+    require(all(row == selected[0] for row in selected + valid_local), f'conflicting native references {q}')
+    return selected[0]
+
+
 def stage_references(work, source, view, metadata):
-    refs = source / 'native-reference.jsonl'
-    if not refs.is_file():
-        return
-    trusted = bytes(read(view/'inputs/trusted.json')['expected_manifest_digest']).hex()
-    existing = work/'native-reference.jsonl'
-    rows = {}
-    for path in ([existing] if existing.is_file() else []) + [refs]:
+    def read_rows(path):
+        rows = {}
         with path.open() as stream:
             for line in stream:
                 row = json.loads(line)
                 q = row['query_id']
-                require(type(q) is int and 0 <= q < 6980 and row['snapshot'] == trusted, 'reference identity')
-                require(q not in rows or rows[q] == row, 'conflicting native references')
+                require(type(q) is int and 0 <= q < 6980 and q not in rows, 'reference identity')
                 rows[q] = row
+        return rows
+
+    def saved_rows(root):
+        by_query = {}
+        aggregate = root/'native-reference.jsonl'
+        if aggregate.is_file():
+            aggregate_rows = read_rows(aggregate)
+            require(aggregate_rows or root != source, 'empty native reference file')
+            by_query = {q: [row] for q, row in aggregate_rows.items()}
+        for path in sorted((root/'native-queries').glob('q*.json')):
+            row = read(path)
+            # A damaged local cache may still be repaired using its filename.
+            q = int(path.stem[1:])
+            require(0 <= q < 6980 and path.name == f'q{q:04}.json', 'reference cache filename')
+            by_query.setdefault(q, []).append(row)
+        return by_query
+
+    incoming = saved_rows(source)
+    if not incoming:
+        return
+    local = saved_rows(work)
+    ids = sorted(local.keys() | incoming.keys())
+    originals = metadata/'recomputed.jsonl'
+    with originals.open('w') as out:
+        subprocess.run([binary('gem-reference'), view, '--verify-ids', ','.join(map(str, ids))],
+                       check=True, stdout=out)
+    rows = read_rows(originals)
+    originals.unlink()
+    require(rows.keys() == set(ids), 'native reference coverage')
+    for q in ids:
+        rows[q] = verified_reference(rows[q], incoming.get(q, []), local.get(q, []))
     (metadata/'native-queries').mkdir()
     with (metadata/'native-reference.jsonl').open('w') as out:
         for q, row in sorted(rows.items()):
@@ -190,7 +308,10 @@ def restore_msmarco(work, source):
         extra.mkdir()
         metadata.mkdir()
         (view/'inputs').mkdir()
-        for name in ('runner.json','input-bindings.json','token-offsets.u64'):
+        input_files = read(work/'inputs/input-bindings.json')
+        for name in input_files:
+            require(Path(name).name == name and name not in ('', '.', '..'), f'invalid bound input {name}')
+        for name in set(input_files) | {'input-bindings.json'}:
             (view/'inputs'/name).symlink_to(work/'inputs'/name)
         pending = {}
         for name, info in files.items():
@@ -238,23 +359,6 @@ def restore_msmarco(work, source):
                         if new.read_bytes() == target.read_bytes():
                             continue
                     pending[target] = new
-            for target, staged in pending.items():
-                missing = []
-                parent = target.parent
-                while not parent.exists():
-                    missing.append(parent)
-                    parent = parent.parent
-                for folder in reversed(missing):
-                    folder.mkdir()
-                    undo.callback(folder.rmdir)
-                if target.exists():
-                    saved = stage/'original'/target.relative_to(work)
-                    saved.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(target, saved)
-                    staged.replace(target)
-                    undo.callback(os.replace, saved, target)
-                else:
-                    staged.replace(target)
-                    undo.callback(target.unlink)
+            install_pending(work, stage, pending, undo)
             execute('first-visit', 'publish-dataset', work, extra)
             undo.pop_all()

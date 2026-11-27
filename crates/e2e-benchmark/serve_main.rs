@@ -100,14 +100,9 @@ fn main() -> Result<()> {
         let input = Path::new(&args[2]);
         let out = Path::new(&args[3]);
         gem_lotte_auth_pilot::workspace_output(out)?;
-        if let Some(data) = out
-            .parent()
-            .filter(|_| out.file_name().is_some_and(|n| n == "public"))
-        {
-            if data.join("inputs").is_dir() {
-                let trusted = publication_trust(data, &offline::config(data)?)?;
-                return scheme::publish_dataset_bundles(data, &trusted, None, Some(input));
-            }
+        if let Some(data) = scheme::dataset_public_parent(out)? {
+            let trusted = publication_trust(data, &offline::config(data)?)?;
+            return scheme::publish_dataset_bundles(data, &trusted, None, Some(input));
         }
         return scheme::publish_visit_bundles(input, out);
     }

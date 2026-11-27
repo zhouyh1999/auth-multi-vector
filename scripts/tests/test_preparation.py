@@ -13,11 +13,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from artifact.audit import audit
 from artifact.common import CONFIG, METHODS, ROOT, SCOPES, UNIFIED_METHODS, binary, digest, environment, execute, read
 from artifact.data import has_layout_catalog, prepare, publish_bundles, reference, seal_msmarco, validate
-from artifact.msmarco import identity, restore_msmarco
+from artifact.msmarco import identity, restore_msmarco, verified_reference
 from artifact.run import benchmark, plan_for
 
 
 class OwnerPreparationTests(unittest.TestCase):
+    def test_reference_repair_preserves_valid_extensions(self):
+        expected = {'query_id': 1, 'query_sha256': 'f'*64, 'result_count': 1}
+        extended = dict(expected, annotation='archived')
+        wrong_type = dict(extended, result_count=True)
+        self.assertEqual(verified_reference(expected, [extended], [wrong_type]), extended)
+        with self.assertRaisesRegex(ValueError, 'invalid native reference'):
+            verified_reference(expected, [wrong_type], [extended])
+        with self.assertRaisesRegex(ValueError, 'conflicting native references'):
+            verified_reference(expected, [extended], [dict(expected, annotation='local')])
+
     def test_publication_requires_one_signed_source(self):
         import numpy as np
         environment('sample')
@@ -61,6 +71,20 @@ class OwnerPreparationTests(unittest.TestCase):
                 self.assertEqual({p.name:digest(p) for p in public.iterdir()}, before)
                 for path, contents in saved.items():
                     path.write_bytes(contents)
+
+            inode = public.stat().st_ino
+            (work/'inputs').rename(root/'saved-inputs')
+            try:
+                for legacy in (False, True):
+                    if legacy:
+                        (work/'.published-dataset').unlink()
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        execute('first-visit', 'publish', alternate, public)
+                    self.assertEqual(public.stat().st_ino, inode)
+                    self.assertEqual({p.name:digest(p) for p in public.iterdir()}, before)
+            finally:
+                (root/'saved-inputs').rename(work/'inputs')
+            self.verified_full_queries(work)
 
             # All methods agree with one another, but the entire cache belongs to the other input.
             bundles.rename(root/'original-bundles')
@@ -452,15 +476,138 @@ class PopulationReleaseTests(unittest.TestCase):
                 call()
             self.assertEqual(manifest.read_bytes(), saved)
         # Even a matching input receipt cannot substitute different leaves for the signed tree.
-        shutil.copyfile(self.source/native/'block.done', work/native/'block.done')
+        subprocess.run(['cp','--reflink=auto','--', *self.source.joinpath(native).glob('*'), work/native], check=True)
         leaf = work/native/'leaves-128.bin'
         with leaf.open('r+b') as f:
             first = f.read(1)
             f.seek(0)
             f.write(bytes([first[0] ^ 1]))
+        receipt = read(work/native/'block.done')
+        receipt['files'][leaf.name] = digest(leaf)
+        (work/native/'block.done').write_text(json.dumps(receipt))
         result = subprocess.run([binary('first-visit'), 'check-population', work], capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'native leaves differ from signed tree', result.stderr)
+
+    def test_publish_rejects_wrong_physical_shard_at_both_entrypoints(self):
+        work = self.copy_release('physical', published=True)
+        native = Path('native-material/0000000/fixed-i16.bin')
+        public = work/'public'
+        before = {p.name:digest(p) for p in public.iterdir() if p.is_file()}
+        inode = public.stat().st_ino
+        for damage in ('truncated', 'same-size'):
+            path = work/native
+            if damage == 'truncated':
+                with path.open('r+b') as f:
+                    f.truncate(path.stat().st_size // 2)
+            elif os.environ.get('AUTH_GEM_OTHER_SHARD'):
+                other = Path(os.environ['AUTH_GEM_OTHER_SHARD'])/native
+                self.assertEqual(other.stat().st_size, (self.source/native).stat().st_size)
+                self.assertNotEqual(digest(other), digest(self.source/native))
+                subprocess.run(['cp','--reflink=auto','--',other,path], check=True)
+            else:
+                with path.open('r+b') as f:
+                    first = f.read(1)
+                    f.seek(0)
+                    f.write(bytes([first[0] ^ 1]))
+            for args in (['publish-dataset', work], ['publish', work/'bundles', public]):
+                with self.subTest(damage=damage, entry=args[0]):
+                    result = subprocess.run([binary('first-visit'), *args], capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b'fixed-i16.bin', result.stderr)
+                    self.assertEqual(public.stat().st_ino, inode)
+                    self.assertEqual({p.name:digest(p) for p in public.iterdir() if p.is_file()}, before)
+            if damage == 'same-size':
+                # A reader holding the pre-failure materials must still be able to fetch
+                # and use the actual live publication while the candidate is still bad.
+                reader = self.root/'physical-old-reader'
+                reader.mkdir()
+                for name in ('inputs','native-material','bundles','native-reference.jsonl','native-queries'):
+                    (reader/name).symlink_to(self.source/name)
+                (reader/'public').symlink_to(public)
+                run = benchmark('msmarco128', reader, plan_for('msmarco128','unified-smoke'))
+                checked = audit('msmarco128', reader, run)
+                self.assertEqual((checked['requests'], checked['matched_receipts']), (12, 12))
+            subprocess.run(['cp','--reflink=auto','--', self.source/native, path], check=True)
+        # Restore only the externally damaged input. Use the very same public directory.
+        shutil.copyfile(self.source/'native-reference.jsonl', work/'native-reference.jsonl')
+        run = benchmark('msmarco128', work, plan_for('msmarco128','unified-smoke'))
+        checked = audit('msmarco128', work, run)
+        self.assertEqual((checked['requests'], checked['matched_receipts']), (12, 12))
+
+    @unittest.skipUnless(os.environ.get('AUTH_GEM_MSMARCO_VECTORS'), 'requires original ColBERT input shards')
+    def test_import_cli_retries_mapping_and_reference_in_place(self):
+        from runpy import run_path
+        cli = run_path(str(ROOT/'scripts/artifact.py'))['main']
+        work = self.copy_release('import-retry', published=True)
+        backup = self.copy_release('incomplete-backup', published=True)
+        mapping = Path('inputs/query-row-mapping.json')
+        reference_file = Path('native-reference.jsonl')
+        cache = Path('native-queries/q0000.json')
+        for folder in (work, backup):
+            shutil.copyfile(self.source/reference_file, folder/reference_file)
+            shutil.copytree(self.source/'native-queries', folder/'native-queries')
+        public = work/'public'
+        inode = public.stat().st_ino
+        before = {p.name:digest(p) for p in public.iterdir() if p.is_file()}
+        manifest = (work/'release-files.json').read_bytes()
+        def unchanged():
+            self.assertEqual(inode, public.stat().st_ino)
+            self.assertEqual(before, {p.name:digest(p) for p in public.iterdir() if p.is_file()})
+            self.assertEqual(manifest, (work/'release-files.json').read_bytes())
+            self.assertFalse(list(work.glob('.import-*')) + list(work.glob('.restore-*')))
+        def invoke(source):
+            args = ['artifact.py', 'import', '--dataset', 'msmarco128', '--source', str(source),
+                    '--vectors', os.environ['AUTH_GEM_MSMARCO_VECTORS']]
+            with patch.dict(CONFIG['msmarco128'], work=str(work.relative_to(ROOT))), patch.object(sys, 'argv', args):
+                cli()
+        def query():
+            run = benchmark('msmarco128', work, plan_for('msmarco128','unified-smoke'))
+            result = audit('msmarco128', work, run)
+            self.assertEqual((result['requests'], result['matched_receipts']), (12,12))
+
+        (work/mapping).unlink()
+        (work/'inputs/input-bindings.json').unlink()
+        short = json.dumps(read(backup/mapping)[:-1])
+        (backup/mapping).write_text(short)
+        with self.assertRaises(ValueError):
+            invoke(backup)
+        self.assertFalse((work/mapping).exists())
+        self.assertFalse((work/'inputs/input-bindings.json').exists())
+        unchanged()
+        invoke(self.source)
+        self.assertEqual(identity(work/mapping), identity(self.source/mapping))
+        unchanged()
+        query()
+
+        # A late failure must undo a valid mapping installed earlier in the same import.
+        (work/mapping).unlink()
+        shutil.copyfile(self.source/mapping, backup/mapping)
+        original = (backup/reference_file).read_text().splitlines()
+        rows = [json.loads(line) for line in original]
+        row = next(row for row in rows if row['query_id'] == 0)
+        del row['query_sha256']
+        damaged = ''.join(json.dumps(row) + '\n' for row in rows)
+        (backup/reference_file).write_text(damaged)
+        saved = (work/reference_file).read_bytes(), (work/cache).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'invalid native reference 0'):
+            invoke(backup)
+        self.assertFalse((work/mapping).exists())
+        self.assertEqual(saved, ((work/reference_file).read_bytes(), (work/cache).read_bytes()))
+        unchanged()
+        query()
+
+        # Prior versions could also have installed all three of these invalid files.
+        (work/mapping).write_text(short)
+        (work/reference_file).write_text(damaged)
+        (work/cache).write_text(json.dumps(row))
+        invoke(self.source)
+        self.assertEqual(identity(work/mapping), identity(self.source/mapping))
+        self.assertEqual(read(work/cache), read(self.source/cache))
+        self.assertEqual([json.loads(line) for line in (work/reference_file).read_text().splitlines()],
+                         [json.loads(line) for line in original])
+        unchanged()
+        query()
 
     def test_failed_restore_can_retry_with_correct_backup(self):
         target = self.copy_release('retry', published=True)
