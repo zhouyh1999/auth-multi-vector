@@ -540,6 +540,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "gem-quantized-maxsim"
+version = "0.1.0"
+dependencies = [
+ "curve25519-dalek",
+ "gem-core",
+ "gem-matrix-proof",
+ "half",
+ "merlin",
+ "rand",
+ "rayon",
+ "serde",
+ "sha2",
+ "thiserror 2.0.20",
+]
+
+[[package]]
 name = "gem-search"
 version = "0.1.0"
 dependencies = [

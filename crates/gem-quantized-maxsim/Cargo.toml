@@ -1,0 +1,18 @@
+[package]
+name = "gem-quantized-maxsim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+curve25519-dalek.workspace = true
+gem-core = { path = "../gem-core" }
+gem-matrix-proof = { path = "../gem-matrix-proof" }
+half.workspace = true
+merlin.workspace = true
+rand.workspace = true
+rayon.workspace = true
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
