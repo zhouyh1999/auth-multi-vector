@@ -1,0 +1,24 @@
+[package]
+name = "gem-v2-e2e"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bincode.workspace = true
+curve25519-dalek.workspace = true
+ed25519-dalek.workspace = true
+gem-ads = { path = "../gem-ads" }
+gem-core = { path = "../gem-core" }
+gem-matrix-proof = { path = "../gem-matrix-proof" }
+gem-quantized-maxsim = { path = "../gem-quantized-maxsim" }
+gem-search = { path = "../gem-search", default-features = false }
+half.workspace = true
+hex.workspace = true
+rand.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

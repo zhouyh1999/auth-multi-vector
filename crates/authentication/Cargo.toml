@@ -13,6 +13,9 @@ gem-core = { path = "../gem-core" }
 gem-search = { path = "../gem-search" }
 gem-auth-v3 = { path = "../gem-auth-v3" }
 gem-matrix-proof = { path = "../gem-matrix-proof" }
+gem-ads = { path = "../gem-ads" }
+gem-quantized-maxsim = { path = "../gem-quantized-maxsim" }
+gem-v2-e2e = { path = "../gem-v2-e2e" }
 half = { version = "2.6", features = ["serde"] }
 curve25519-dalek = { version = "4.1.1", features = ["digest", "group", "rand_core", "serde"] }
 bulletproofs = { package = "ipa", path = "../../third_party/ipa" }

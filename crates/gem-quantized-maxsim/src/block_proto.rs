@@ -447,8 +447,8 @@ pub fn prove_raw_rerank(
     let mut total_tokens = 0usize;
 
     for &(new_id, orig_id) in candidates {
-        let doc = corpus.docs.get(orig_id as usize).ok_or_else(|| {
-            QuantError::InvalidSpec(format!("orig_doc_id {} out of range", orig_id))
+        let doc = corpus.get_doc(orig_id).ok_or_else(|| {
+            QuantError::InvalidSpec(format!("orig_doc_id {} missing from corpus", orig_id))
         })?;
         raw_payload_bytes += doc.raw_payload.len();
         total_tokens += usize::from(doc.token_count);
@@ -610,8 +610,8 @@ pub fn prove_block_rerank(
     let doc_refs: Vec<&QuantizedDoc> = candidates
         .iter()
         .map(|&(_, orig_id)| {
-            corpus.docs.get(orig_id as usize).ok_or_else(|| {
-                QuantError::InvalidSpec(format!("orig_doc_id {} out of range", orig_id))
+            corpus.get_doc(orig_id).ok_or_else(|| {
+                QuantError::InvalidSpec(format!("orig_doc_id {} missing from corpus", orig_id))
             })
         })
         .collect::<QuantResult<Vec<_>>>()?;
@@ -1125,8 +1125,8 @@ pub fn prove_mars_joint_rerank(
     let doc_refs: Vec<&QuantizedDoc> = candidates
         .iter()
         .map(|&(_, orig_id)| {
-            corpus.docs.get(orig_id as usize).ok_or_else(|| {
-                QuantError::InvalidSpec(format!("orig_doc_id {} out of range", orig_id))
+            corpus.get_doc(orig_id).ok_or_else(|| {
+                QuantError::InvalidSpec(format!("orig_doc_id {} missing from corpus", orig_id))
             })
         })
         .collect::<QuantResult<Vec<_>>>()?;

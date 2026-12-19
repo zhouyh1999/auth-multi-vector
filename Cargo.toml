@@ -12,6 +12,7 @@ members = [
     "crates/gem-auth-scheme-v3",
     "crates/gem-ads",
     "crates/gem-quantized-maxsim",
+    "crates/gem-v2-e2e",
 ]
 
 [workspace.package]

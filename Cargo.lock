@@ -399,12 +399,15 @@ dependencies = [
  "ctrlc",
  "curve25519-dalek",
  "ed25519-dalek",
+ "gem-ads",
  "gem-auth-scheme-v3",
  "gem-auth-v3",
  "gem-cli",
  "gem-core",
  "gem-matrix-proof",
+ "gem-quantized-maxsim",
  "gem-search",
+ "gem-v2-e2e",
  "half",
  "hex",
  "ipa",
@@ -500,13 +503,16 @@ dependencies = [
  "ctrlc",
  "curve25519-dalek",
  "ed25519-dalek",
+ "gem-ads",
  "gem-auth-scheme-block-multi-bench",
  "gem-auth-scheme-v3",
  "gem-auth-v3",
  "gem-cli",
  "gem-core",
  "gem-matrix-proof",
+ "gem-quantized-maxsim",
  "gem-search",
+ "gem-v2-e2e",
  "half",
  "hex",
  "ipa",
@@ -566,6 +572,28 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.20",
+]
+
+[[package]]
+name = "gem-v2-e2e"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bincode",
+ "curve25519-dalek",
+ "ed25519-dalek",
+ "gem-ads",
+ "gem-core",
+ "gem-matrix-proof",
+ "gem-quantized-maxsim",
+ "gem-search",
+ "half",
+ "hex",
+ "rand",
+ "rayon",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

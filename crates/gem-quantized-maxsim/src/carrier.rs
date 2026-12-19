@@ -629,16 +629,27 @@ pub struct QuantizedDoc {
     pub dual_rerank_digest: Hash,
 }
 
-/// Complete offline quantized corpus indexed by original `orig_doc_id in 0..n_docs`.
+/// Complete offline quantized corpus indexed by original `orig_doc_id in 0..n_docs`
+/// (or sparse committed subset for fast 1M-doc end-to-end benchmarks).
 #[derive(Clone)]
 pub struct QuantizedCorpus {
     pub spec: QuantizedSpec,
     pub docs: Vec<QuantizedDoc>,
-    /// Convenience flat vector `rerank_digests[orig_doc_id]` to pass directly into `gem-ads`.
+    /// Optional sparse lookup `orig_doc_id -> index in docs` when only a subset of docs is committed.
+    pub sparse_index: Option<std::collections::BTreeMap<u32, usize>>,
+    /// Convenience flat vector `rerank_digests[orig_doc_id]` (`len == n_orig`) to pass directly into `gem-ads`.
     pub rerank_digests: Vec<Hash>,
 }
 
 impl QuantizedCorpus {
+    #[inline]
+    pub fn get_doc(&self, orig_doc_id: u32) -> Option<&QuantizedDoc> {
+        match &self.sparse_index {
+            Some(map) => map.get(&orig_doc_id).and_then(|&idx| self.docs.get(idx)),
+            None => self.docs.get(orig_doc_id as usize),
+        }
+    }
+
     /// Quantize and commit all documents in parallel from canonical `RawDocumentV3` (FP16 bits).
     pub fn build_from_fp16(spec: QuantizedSpec, raw_docs: &[RawDocumentV3]) -> QuantResult<Self> {
         spec.validate()?;
@@ -688,6 +699,85 @@ impl QuantizedCorpus {
         Ok(Self {
             spec,
             docs,
+            sparse_index: None,
+            rerank_digests,
+        })
+    }
+
+    /// Quantize and commit a real subset of documents inside a full `n_orig`-document corpus,
+    /// populating real dual-binding `r_u` for every doc in `subset_docs` and keeping
+    /// `fallback_digests[orig_id]` for untouched docs. Every query touching only docs in
+    /// `subset_docs` runs 100% real end-to-end cryptographic proofs over the full `n_orig` ADS!
+    pub fn build_sparse_subset_from_fp16(
+        spec: QuantizedSpec,
+        n_orig: usize,
+        subset_docs: &[RawDocumentV3],
+        fallback_digests: &[Hash],
+    ) -> QuantResult<Self> {
+        spec.validate()?;
+        if fallback_digests.len() != n_orig {
+            return Err(QuantError::InvalidSpec(format!(
+                "fallback_digests len {} != n_orig {}",
+                fallback_digests.len(),
+                n_orig
+            )));
+        }
+        let d = spec.d;
+        let h = spec.block_height;
+        prepare_projection_generators_v1(h * d)?;
+        let rot = spec.rotator()?;
+        let lut_tq4 = tq4_i10_lut();
+
+        let docs: Vec<QuantizedDoc> = subset_docs
+            .par_iter()
+            .map(|doc| {
+                if (doc.doc_id as usize) >= n_orig {
+                    return Err(QuantError::InvalidSpec(format!(
+                        "subset doc_id {} >= n_orig {}",
+                        doc.doc_id, n_orig
+                    )));
+                }
+                if usize::from(doc.dimension) != d || doc.token_count == 0 {
+                    return Err(QuantError::InvalidSpec(format!(
+                        "doc {} dimension {} != spec d={} or empty tokens",
+                        doc.doc_id, doc.dimension, d
+                    )));
+                }
+                let n_tok = usize::from(doc.token_count);
+                if doc.coordinate_bits.len() != n_tok * d {
+                    return Err(QuantError::InvalidSpec(format!(
+                        "doc {} coordinate_bits len {} != {}",
+                        doc.doc_id,
+                        doc.coordinate_bits.len(),
+                        n_tok * d
+                    )));
+                }
+                quantize_and_commit_single_doc(
+                    doc.doc_id,
+                    doc.token_count,
+                    &doc.coordinate_bits,
+                    &spec,
+                    rot.as_ref(),
+                    &lut_tq4,
+                )
+            })
+            .collect::<QuantResult<Vec<_>>>()?;
+
+        let mut rerank_digests = fallback_digests.to_vec();
+        let mut sparse_index = std::collections::BTreeMap::new();
+        for (idx, doc) in docs.iter().enumerate() {
+            if sparse_index.insert(doc.orig_doc_id, idx).is_some() {
+                return Err(QuantError::InvalidSpec(format!(
+                    "duplicate doc_id {} in sparse subset",
+                    doc.orig_doc_id
+                )));
+            }
+            rerank_digests[doc.orig_doc_id as usize] = doc.dual_rerank_digest;
+        }
+        Ok(Self {
+            spec,
+            docs,
+            sparse_index: Some(sparse_index),
             rerank_digests,
         })
     }

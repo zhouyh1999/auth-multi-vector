@@ -175,7 +175,7 @@ pub fn prove_rerank(
     let mut total_tokens = 0usize;
     let mut n_blocks = 0usize;
     for &(_, orig_id) in candidates {
-        if let Some(doc) = corpus.docs.get(orig_id as usize) {
+        if let Some(doc) = corpus.get_doc(orig_id) {
             let len = usize::from(doc.token_count);
             total_tokens += len;
             n_blocks += len.div_ceil(h);
