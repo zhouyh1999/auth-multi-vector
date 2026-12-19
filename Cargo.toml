@@ -10,6 +10,7 @@ members = [
     "crates/gem-auth-v3",
     "crates/gem-matrix-proof",
     "crates/gem-auth-scheme-v3",
+    "crates/gem-ads",
 ]
 
 [workspace.package]
