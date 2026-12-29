@@ -385,7 +385,7 @@ fn main() -> Result<()> {
             );
 
             // Discover exact rerank candidates across benchmark queries and load real FP16 vectors from disk shards.
-            let needed_orig = V2OwnerIndex::discover_rerank_orig_ids(&idx, &part_mode, &queries)?;
+            let needed_orig = V2OwnerIndex::discover_for_scheme(&idx, ads_scheme, &part_mode, &queries)?;
             let disk = offline::DiskCorpus::new(cfg.clone(), &artifact_dir.join("inputs"))?;
             let mut subset_raw_docs = Vec::with_capacity(needed_orig.len());
             for &orig_id in &needed_orig {

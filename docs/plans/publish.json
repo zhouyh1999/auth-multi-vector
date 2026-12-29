@@ -1,0 +1,14 @@
+{
+  "source": "dataset/sample",
+  "snapshot": "target/gem-integrated-r3",
+  "pins": "target/gem-integrated-r3-pins.json",
+  "threads": 4,
+  "build": {
+    "codebook_height": 8,
+    "document_height": 8,
+    "alpha": 0.3333333333333333,
+    "lambda": 0.5,
+    "batch_size": 2,
+    "controls": true
+  }
+}

@@ -1,0 +1,343 @@
+//! Offline, per-cluster leaf layout. All local indices refer to the ascending
+//! reachable posting. A document can have different slots in different clusters.
+use crate::{AdsError, AdsResult, ReachableGraph};
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ClusterLayout {
+    DocId,
+    W09,
+    /// lambda=0 gives the uniform restart control.
+    Ppr {
+        alpha: f64,
+        lambda: f64,
+        tolerance: f64,
+        max_iterations: usize,
+    },
+}
+impl ClusterLayout {
+    pub fn ppr(alpha: f64, lambda: f64) -> Self {
+        Self::Ppr {
+            alpha,
+            lambda,
+            tolerance: 1e-13,
+            max_iterations: 4096,
+        }
+    }
+    fn validate(self) -> AdsResult<()> {
+        if let Self::Ppr {
+            alpha,
+            lambda,
+            tolerance,
+            max_iterations,
+        } = self
+        {
+            if !(0.0 < alpha
+                && alpha < 1.0
+                && (0.0..1.0).contains(&lambda)
+                && tolerance > 0.0
+                && tolerance < 1.0
+                && max_iterations > 0)
+            {
+                return Err(AdsError::InvalidInput("invalid PPR parameters".into()));
+            }
+        }
+        Ok(())
+    }
+}
+
+type Edge = (usize, usize, f64);
+#[derive(Debug)]
+pub struct ClusterModel {
+    pub members: Vec<u32>,
+    pub restart: Vec<f64>,
+    pub stationary: Vec<f64>,
+    pub transitions: Vec<Vec<(usize, f64)>>,
+    /// Local ascending member positions, one record per unordered edge.
+    pub edges: Vec<Edge>,
+    pub order: Vec<u32>,
+    pub root_cut: f64,
+    pub iterations: usize,
+    pub residual: f64,
+}
+
+struct Semantic {
+    idf: HashMap<u32, f64>,
+    masses: Vec<f64>,
+    eps: f64,
+}
+impl Semantic {
+    fn new(g: &ReachableGraph) -> Self {
+        let mut idf = HashMap::new();
+        for row in &g.unique_codes {
+            for &z in row {
+                *idf.entry(z).or_insert(0.0) += 1.0;
+            }
+        }
+        let eps = (1.0 / idf.len().max(1) as f64).max(0.001);
+        for df in idf.values_mut() {
+            *df = 1.0 + ((g.n_reach as f64 + 1.0) / (*df + 1.0)).ln();
+        }
+        let masses = g
+            .unique_codes
+            .par_iter()
+            .map(|r| r.iter().map(|z| idf[z]).sum())
+            .collect();
+        Self { idf, masses, eps }
+    }
+    fn strength(&self, g: &ReachableGraph, u: usize, v: usize) -> f64 {
+        let (a, b) = (&g.unique_codes[u], &g.unique_codes[v]);
+        let (mut i, mut j, mut shared) = (0, 0, 0.0);
+        while i < a.len() && j < b.len() {
+            match a[i].cmp(&b[j]) {
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+                std::cmp::Ordering::Equal => {
+                    shared += self.idf[&a[i]];
+                    i += 1;
+                    j += 1;
+                }
+            }
+        }
+        self.eps + shared / (self.masses[u] + self.masses[v] - shared).max(f64::EPSILON)
+    }
+}
+
+pub fn build_layout(g: &ReachableGraph, mode: ClusterLayout) -> AdsResult<Vec<Vec<u32>>> {
+    mode.validate()?;
+    if mode == ClusterLayout::DocId {
+        return Ok(g.postings.clone());
+    }
+    let semantic = Semantic::new(g);
+    (0..g.nc)
+        .into_par_iter()
+        .map(|c| Ok(model(g, c, mode, &semantic)?.order))
+        .collect()
+}
+/// Inspect one cluster without retaining all clusters' probability vectors in a publication.
+pub fn inspect_cluster(
+    g: &ReachableGraph,
+    c: usize,
+    mode: ClusterLayout,
+) -> AdsResult<ClusterModel> {
+    mode.validate()?;
+    model(g, c, mode, &Semantic::new(g))
+}
+
+fn model(
+    g: &ReachableGraph,
+    c: usize,
+    mode: ClusterLayout,
+    sem: &Semantic,
+) -> AdsResult<ClusterModel> {
+    let members = g
+        .postings
+        .get(c)
+        .ok_or_else(|| AdsError::InvalidInput("unknown cluster".into()))?;
+    let n = members.len();
+    let mut out = ClusterModel {
+        members: members.clone(),
+        restart: vec![],
+        stationary: vec![],
+        transitions: vec![],
+        edges: vec![],
+        order: members.clone(),
+        root_cut: 0.,
+        iterations: 0,
+        residual: 0.,
+    };
+    if n == 0 || mode == ClusterLayout::DocId {
+        return Ok(out);
+    }
+    let mut weights = BTreeMap::new();
+    for (i, &u) in members.iter().enumerate() {
+        let mut ids: Vec<_> = g.adj[u as usize]
+            .iter()
+            .filter(|&&v| v != u)
+            .filter_map(|v| members.binary_search(v).ok())
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut row = Vec::with_capacity(ids.len());
+        let mut total = 0.0;
+        for j in ids {
+            let w = sem.strength(g, u as usize, members[j] as usize);
+            row.push((j, w));
+            total += w;
+            if mode == ClusterLayout::W09 {
+                *weights.entry((i.min(j), i.max(j))).or_insert(0.0) += w;
+            }
+        }
+        for (_, w) in &mut row {
+            *w /= total;
+        }
+        out.transitions.push(row);
+    }
+    if let ClusterLayout::Ppr {
+        alpha,
+        lambda,
+        tolerance,
+        max_iterations,
+    } = mode
+    {
+        let entry = g.cluster_entries[c]
+            .and_then(|u| members.binary_search(&u).ok())
+            .ok_or_else(|| {
+                AdsError::InvalidInput(format!("missing EP for nonempty cluster {c}"))
+            })?;
+        out.restart = vec![(1. - lambda) / n as f64; n];
+        out.restart[entry] += lambda;
+        let mut pi = out.restart.clone();
+        let mut next = vec![0.; n];
+        let beta = 1. - alpha;
+        for it in 1..=max_iterations {
+            let dangling: f64 = out
+                .transitions
+                .iter()
+                .zip(&pi)
+                .filter(|(r, _)| r.is_empty())
+                .map(|(_, p)| *p)
+                .sum();
+            for (x, r) in next.iter_mut().zip(&out.restart) {
+                *x = (alpha + beta * dangling) * r;
+            }
+            for (i, row) in out.transitions.iter().enumerate() {
+                for &(j, p) in row {
+                    next[j] += beta * pi[i] * p;
+                }
+            }
+            out.iterations = it;
+            out.residual = pi.iter().zip(&next).map(|(a, b)| (a - b).abs()).sum();
+            std::mem::swap(&mut pi, &mut next);
+            if out.residual <= tolerance {
+                break;
+            }
+        }
+        if !out.residual.is_finite()
+            || out.residual > tolerance
+            || (pi.iter().sum::<f64>() - 1.).abs() > 1e-9
+            || pi.iter().any(|x| !x.is_finite() || *x <= 0.)
+        {
+            return Err(AdsError::InvalidInput(format!(
+                "PPR failed to converge in cluster {c}"
+            )));
+        }
+        for (i, row) in out.transitions.iter().enumerate() {
+            for &(j, p) in row {
+                *weights.entry((i.min(j), i.max(j))).or_insert(0.0) += pi[i] * p;
+            }
+        }
+        out.stationary = pi;
+    }
+    out.edges = weights.into_iter().map(|((u, v), w)| (u, v, w)).collect();
+    out.order.clear();
+    out.root_cut = split(members, &out.edges, &mut out.order);
+    Ok(out)
+}
+
+fn cost(left: &[bool], edges: &[Edge]) -> f64 {
+    edges
+        .iter()
+        .filter(|&&(u, v, _)| left[u] != left[v])
+        .map(|e| e.2)
+        .sum()
+}
+
+// A deterministic, capacity-constrained heuristic. Grow the smaller side by
+// minimum marginal cut cost. Keep the best of this and the ID-order cut.
+// Heap priorities are finite, ordered f64 bits; generation numbers discard stale entries.
+fn grow(n: usize, a: usize, edges: &[Edge]) -> Vec<bool> {
+    let mut adj = vec![vec![]; n];
+    let mut gain = vec![0.0; n];
+    for &(u, v, w) in edges {
+        adj[u].push((v, w));
+        adj[v].push((u, w));
+        gain[u] -= w;
+        gain[v] -= w;
+    }
+    let priority = |x: f64| {
+        let b = x.to_bits();
+        if x.is_sign_negative() {
+            !b
+        } else {
+            b ^ (1 << 63)
+        }
+    };
+    let mut heap = BinaryHeap::new();
+    let mut generation = vec![0usize; n];
+    for (i, &x) in gain.iter().enumerate() {
+        heap.push((priority(x), i, 0));
+    }
+    let mut left = vec![true; n];
+    let mut count = 0;
+    while count < n - a {
+        let (_, u, revision) = heap.pop().expect("every unchosen vertex has a live key");
+        if !left[u] || revision != generation[u] {
+            continue;
+        }
+        left[u] = false;
+        count += 1;
+        for &(v, w) in &adj[u] {
+            if left[v] {
+                gain[v] += 2. * w;
+                generation[v] += 1;
+                heap.push((priority(gain[v]), v, generation[v]));
+            }
+        }
+    }
+    if a == n - a && !left[0] {
+        for x in &mut left {
+            *x = !*x;
+        }
+    }
+    left
+}
+
+fn split(ids: &[u32], edges: &[Edge], out: &mut Vec<u32>) -> f64 {
+    let n = ids.len();
+    if n <= 1 || edges.is_empty() {
+        out.extend_from_slice(ids);
+        return 0.;
+    }
+    // Skip levels where the whole right child is padding.
+    let a = n.next_power_of_two() / 2;
+    let mut left: Vec<bool> = (0..n).map(|i| i < a).collect();
+    let mut best = cost(&left, edges);
+    let mut consider = |trial: Vec<bool>| {
+        let w = cost(&trial, edges);
+        // With fixed cardinalities a true bit at the first differing position
+        // puts the smaller original ID on the left.
+        if w < best || (w == best && trial > left) {
+            best = w;
+            left = trial;
+        }
+    };
+    if n <= 10 {
+        for mask in 1usize..(1 << n) {
+            if mask.count_ones() as usize == a && (2 * a != n || mask & 1 == 1) {
+                consider((0..n).map(|i| mask & (1 << i) != 0).collect());
+            }
+        }
+    } else {
+        consider(grow(n, a, edges));
+    }
+    let mut pos = vec![0; n];
+    let mut parts = [Vec::with_capacity(a), Vec::with_capacity(n - a)];
+    let mut induced = [vec![], vec![]];
+    for (i, &id) in ids.iter().enumerate() {
+        let p = &mut parts[usize::from(!left[i])];
+        pos[i] = p.len();
+        p.push(id);
+    }
+    for &(u, v, w) in edges {
+        if left[u] == left[v] {
+            induced[usize::from(!left[u])].push((pos[u], pos[v], w));
+        }
+    }
+    for i in 0..2 {
+        split(&parts[i], &induced[i], out);
+    }
+    best
+}

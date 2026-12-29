@@ -470,6 +470,33 @@ pub fn compute_table_for_docs_simd(
         return Ok(Vec::new());
     }
 
+    // The integrated Q0 profile rejects out-of-range inner products rather than
+    // silently truncating them in an i32 SIMD lane.
+    if spec.carrier == CarrierKind::Q0Fp16 && q.request_digest.is_some() {
+        let mut out = vec![0i32; m * total_tokens];
+        out.par_chunks_mut(total_tokens).enumerate().try_for_each(
+            |(i, dst)| -> QuantResult<()> {
+                let query = &q.coords_i16[i * d..(i + 1) * d];
+                let mut pos = 0;
+                for doc in docs {
+                    let crate::DocWitness::I16(values) = &doc.witness else {
+                        return Err(QuantError::MalformedVo("expected Q0 witness".into()));
+                    };
+                    if values.len() != usize::from(doc.token_count) * d {
+                        return Err(QuantError::MalformedVo("wrong Q0 witness length".into()));
+                    }
+                    for row in values.chunks_exact(d) {
+                        dst[pos] = gem_core::compact_dot_v1(query, row).map_err(|_| {
+                            QuantError::InvalidMetadata("Q0 dot exceeds i32".into())
+                        })?;
+                        pos += 1;
+                    }
+                }
+                Ok(())
+            },
+        )?;
+        return Ok(out);
+    }
     let doc_tables: Vec<Vec<i32>> = docs
         .par_iter()
         .map(|doc| {
@@ -649,6 +676,11 @@ pub fn raw_client_maxsim_simd(
             }
 
             let mut max_per_q = vec![f64::NEG_INFINITY; m];
+            let mut exact = if spec.carrier == CarrierKind::Q0Fp16 {
+                vec![i32::MIN; m]
+            } else {
+                Vec::new()
+            };
             let mut scratch_u8 = vec![0u8; d];
             let mut scratch_u8_b = vec![0u8; d];
             let mut scratch_i16 = vec![0i16; d];
@@ -671,10 +703,7 @@ pub fn raw_client_maxsim_simd(
                 match spec.carrier {
                     CarrierKind::Q0Fp16 => {
                         for qi in 0..m {
-                            let s = (dots[qi] as f64) * q_scale;
-                            if s > max_per_q[qi] {
-                                max_per_q[qi] = s;
-                            }
+                            exact[qi] = exact[qi].max(dots[qi]);
                         }
                     }
                     CarrierKind::Q1Rsq8Sym | CarrierKind::Q3Tq4LutI10 => {
@@ -711,7 +740,11 @@ pub fn raw_client_maxsim_simd(
                     }
                 }
             }
-            let sum: f64 = max_per_q.iter().sum();
+            let sum: f64 = if spec.carrier == CarrierKind::Q0Fp16 {
+                exact.into_iter().map(i64::from).sum::<i64>() as f64 * q_scale
+            } else {
+                max_per_q.iter().sum()
+            };
             Ok((new_doc_ids[di], orig_doc_ids[di], sum))
         })
         .collect::<QuantResult<Vec<_>>>()?;

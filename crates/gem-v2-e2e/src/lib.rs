@@ -2,7 +2,11 @@
 
 //! Unified End-to-End GEM v2 Authentication Protocol (`gem-v2-e2e`).
 //!
-//! Integrates:
+//! The integrated protocol is selected by `V2BuildConfig::integrated`,
+//! `V2QueryConfig::integrated` and `V2Client::verify_integrated`.
+//! See `publication` for signed, query-independent disk snapshots.
+//!
+//! Also includes the legacy comparison paths:
 //! - Ed25519-signed `V2SignedManifest` + `V2FirstVisitBundle`
 //! - Dual-binding Joint Codebook (`JointBlockIpa` single IPA + `Raw`)
 //! - Strict Reachable-Only `W09` + 8 unified Graph ADS schemes (`gem-ads`)
@@ -13,6 +17,7 @@
 pub mod codebook;
 pub mod manifest;
 pub mod protocol;
+pub mod publication;
 pub mod sample;
 
 pub use codebook::{
@@ -21,7 +26,7 @@ pub use codebook::{
 };
 pub use manifest::{V2_PROTOCOL_VERSION, V2Manifest, V2SignedManifest, hash_cluster_entries};
 pub use protocol::{
-    V2BuildConfig, V2Client, V2FirstVisitBundle, V2OwnerIndex, V2QueryConfig, V2QueryReceipt,
+    SnapshotPin, V2BuildConfig, V2Client, V2FirstVisitBundle, V2OwnerIndex, V2QueryConfig, V2QueryReceipt,
     V2QueryVo, V2Server, V2ServerMetrics, V2TrustedClientState,
 };
 pub use sample::{SampleDataset, SampleExpected, load_sample_dataset};

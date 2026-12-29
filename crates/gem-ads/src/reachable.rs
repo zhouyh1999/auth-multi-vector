@@ -331,7 +331,7 @@ pub struct RelabeledGraph {
     pub cluster_entries: Vec<Option<u32>>,
     /// Deduplicated real entry points in `new_id` space.
     pub real_eps: Vec<u32>,
-    /// Filtered posting lists `P_c ∩ V_reach`, sorted ascending by `new_id`.
+    /// Filtered posting lists `P_c ∩ V_reach`, in committed leaf order.
     pub postings: Vec<Vec<u32>>,
     /// Per-doc sorted coarse cluster memberships (for `SearchAccessV3::membership` & MeST affinity).
     pub doc_clusters: Vec<Vec<u32>>,
@@ -480,6 +480,31 @@ impl RelabeledGraph {
         })
     }
 
+    /// Change only ADS slots. The search IDs, directed rows and membership index stay fixed.
+    pub fn with_leaf_orders(mut self, orders: Vec<Vec<u32>>) -> AdsResult<Self> {
+        if orders.len() != self.nc {
+            return Err(AdsError::InvalidOrder("wrong cluster count".into()));
+        }
+        self.p_h = orders
+            .par_iter()
+            .enumerate()
+            .map(|(c, row)| {
+                let mut members = row.clone();
+                members.sort_unstable();
+                let mut expected = self.postings[c].clone();
+                expected.sort_unstable();
+                if members != expected {
+                    return Err(AdsError::InvalidOrder(format!(
+                        "invalid leaf permutation in cluster {c}"
+                    )));
+                }
+                Ok(hash_posting(c as u32, row, &mut Vec::new()))
+            })
+            .collect::<AdsResult<_>>()?;
+        self.postings = orders;
+        Ok(self)
+    }
+
     /// Convenience helper for identity (DocId) ordering over `ReachableGraph`.
     pub fn from_reachable_identity(rg: &ReachableGraph) -> AdsResult<Self> {
         let order: Vec<u32> = (0..rg.n_reach as u32).collect();
@@ -515,11 +540,10 @@ impl SearchAccessV3 for RelabeledGraph {
     }
 
     fn entry_member(&self, id: u32, cluster: u32) -> CoreResult<bool> {
-        let pl = self
-            .postings
-            .get(cluster as usize)
-            .ok_or(GemError::InvalidManifest)?;
-        Ok(pl.binary_search(&id).is_ok())
+        if cluster as usize >= self.nc {
+            return Err(GemError::InvalidManifest);
+        }
+        Ok(self.membership(id)?.binary_search(&cluster).is_ok())
     }
 
     fn neighbor_member(&self, id: u32, selected: &[u32]) -> CoreResult<bool> {

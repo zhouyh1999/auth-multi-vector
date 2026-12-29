@@ -144,6 +144,7 @@ pub fn compute_codebook_root(
 }
 
 fn codebook_statement_binding(
+    request: Hash,
     codebook_root: Hash,
     q: &CompactQueryV3,
     nc: usize,
@@ -152,7 +153,8 @@ fn codebook_statement_binding(
     joined_table: &[i32],
 ) -> Hash {
     let mut h = Sha256::new();
-    h.update(b"gem.v2.cb.stmt.v1");
+    h.update(b"gem.v2.cb.stmt.v3");
+    h.update(request);
     h.update(codebook_root);
     h.update((nc as u32).to_le_bytes());
     h.update((nf as u32).to_le_bytes());
@@ -267,6 +269,7 @@ impl V2CodebookIndex {
 
     pub fn prove(
         &self,
+        manifest: &V2Manifest,
         q: &CompactQueryV3,
         entries: &[Option<u32>],
         mode: CodebookAuthMode,
@@ -328,6 +331,7 @@ impl V2CodebookIndex {
                 }
 
                 let binding = codebook_statement_binding(
+                    manifest.request_digest(&q.source)?,
                     self.root,
                     q,
                     self.coarse_count,
@@ -489,8 +493,15 @@ pub fn verify_codebook_vo(
                 .map(|&c| Ok(canonical_point_v1(c)?))
                 .collect::<Result<Vec<_>>>()?;
 
-            let binding =
-                codebook_statement_binding(manifest.codebook_root, q, nc, nf, h_cb, &joined_table);
+            let binding = codebook_statement_binding(
+                manifest.request_digest(&q.source)?,
+                manifest.codebook_root,
+                q,
+                nc,
+                nf,
+                h_cb,
+                &joined_table,
+            );
             let weights = derive_power_weights(CODEBOOK_PROFILE, binding, n_blocks)?;
             let agg_commit = aggregate_commitments_fast(&points, &weights)?;
             let agg_table =

@@ -2,6 +2,10 @@
 
 //! Unified Reachable-Only Graph Authenticated Data Structures (`gem-ads`) for GEM v2.
 //!
+//! `layout` computes independent cluster slots with stationary EP-biased
+//! real-edge flux. The integrated path keeps search IDs in original order.
+//! Legacy baselines also support global relabeling.
+//!
 //! Enforces the Reachable-Only ADS Rule (`AGENTS.md` §1), implements exact `W09_Fine_IDF_Jac`
 //! undirected edge weighting + pluggable offline recursive bisection + physical relabeling
 //! (0 B client global map, original directed adjacency preserved), and provides 8 unified ADS
@@ -11,6 +15,8 @@
 pub mod error;
 pub mod fold;
 pub mod hash;
+pub mod layout;
+pub use layout::{ClusterLayout, ClusterModel, build_layout, inspect_cluster};
 pub mod mest;
 pub mod mht;
 pub mod partition;

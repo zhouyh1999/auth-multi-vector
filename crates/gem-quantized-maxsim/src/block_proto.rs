@@ -108,6 +108,8 @@ pub struct BlockDocOpening {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct BlockRerankVo {
+    /// Original IDs and signed integer MaxSim sums, checked against the proved table.
+    pub claimed_top_k: Vec<(u32, i64)>,
     pub codec: TableCodec,
     pub docs: Vec<BlockDocOpening>,
     pub encoded_table: Vec<u8>,
@@ -405,6 +407,10 @@ pub fn compute_statement_binding(
             + commitments.len() * 32
             + table.len() * 4,
     );
+    if let Some(request) = q.request_digest {
+        buf.extend_from_slice(b"gem.v2.block.request.v3");
+        buf.extend_from_slice(&request);
+    }
     buf.extend_from_slice(&spec_digest);
     buf.extend_from_slice(&(profile_tag.len() as u32).to_le_bytes());
     buf.extend_from_slice(profile_tag.as_bytes());
@@ -581,6 +587,25 @@ pub fn verify_raw_rerank(
 // 2. BLOCK MODE PROVER & VERIFIER
 // =========================================================================
 
+fn q0_answer(q: &QuantizedQuery, docs: &[BlockDocOpening], table: &[i32]) -> Vec<(u32, i64)> {
+    let Some(k) = q.requested_k else {
+        return vec![];
+    };
+    let mut offsets = vec![0];
+    let mut ids = Vec::with_capacity(docs.len());
+    let mut orig = Vec::with_capacity(docs.len());
+    for doc in docs {
+        offsets.push(offsets.last().unwrap() + doc.token_count as usize);
+        ids.push(doc.new_doc_id);
+        orig.push(doc.orig_doc_id);
+    }
+    crate::carrier::q0_integer_ranking(table, q.m, &ids, &orig, &offsets)
+        .into_iter()
+        .take(k)
+        .map(|(_, id, score)| (id, score))
+        .collect()
+}
+
 pub fn prove_block_rerank(
     corpus: &QuantizedCorpus,
     q: &QuantizedQuery,
@@ -594,6 +619,7 @@ pub fn prove_block_rerank(
 
     if candidates.is_empty() {
         let vo = BlockRerankVo {
+            claimed_top_k: vec![],
             codec,
             docs: Vec::new(),
             encoded_table: Vec::new(),
@@ -687,6 +713,7 @@ pub fn prove_block_rerank(
     let header_bytes = openings.len() * 10;
 
     let vo = BlockRerankVo {
+        claimed_top_k: q0_answer(q, &openings, &table),
         codec,
         docs: openings,
         encoded_table,
@@ -736,7 +763,7 @@ pub fn verify_block_rerank(
         )));
     }
     if vo.docs.is_empty() {
-        if vo.projection.is_some() || !vo.encoded_table.is_empty() {
+        if vo.projection.is_some() || !vo.encoded_table.is_empty() || !vo.claimed_top_k.is_empty() {
             return Err(QuantError::MalformedVo(
                 "non-empty proof for empty candidate set".into(),
             ));
@@ -868,6 +895,13 @@ pub fn verify_block_rerank(
     let (verified_proj, _) = verify_projection_with_profile_v1(profile, &ctx, proj)?;
     verify_aggregated_freivalds_v1(&q.coords_i16, &agg_table, d, &verified_proj)?;
 
+    if q.requested_k.is_some_and(|k| k != top_k)
+        || vo.claimed_top_k != q0_answer(q, &vo.docs, &table)
+    {
+        return Err(QuantError::VerificationFailed(
+            "incorrect ordered Q0 results".into(),
+        ));
+    }
     let ranked = compute_maxsim_from_table(
         &table,
         q,

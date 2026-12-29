@@ -1,0 +1,19 @@
+{
+  "snapshot": "target/gem-integrated-r3",
+  "pins": "target/gem-integrated-r3-pins.json",
+  "queries": "dataset/sample",
+  "report": "target/gem-integrated-r3-results.jsonl",
+  "threads": 4,
+  "repeat": 2,
+  "ids": [
+    0
+  ],
+  "params": {
+    "k": 3,
+    "rerank_k": 4,
+    "ef_search": 4,
+    "cluster_top_t": 4
+  },
+  "expected_count": 1,
+  "audit_all": true
+}

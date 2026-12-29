@@ -9,14 +9,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{AdsError, AdsResult};
 use crate::hash::{
-    Hash, get_hash, get_varint, get_zigzag, hash_adj, hash_posting, hash_score, put_hash,
-    put_varint, put_zigzag,
+    BitReader, BitWriter, Hash, get_hash, get_varint, get_zigzag, hash_adj, hash_posting,
+    hash_score, put_hash, put_varint, put_zigzag,
 };
 use crate::reachable::RelabeledGraph;
+
+fn posting_width(n: usize) -> usize {
+    (usize::BITS - n.saturating_sub(1).leading_zeros()).clamp(1, 32) as usize
+}
+
+/// Server-side counts only. Diagnostics never enter the wire payload.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ProjCounts {
+    pub top: usize,
+    pub siblings: usize,
+    pub idle_roots: usize,
+    pub neighbor_groups: usize,
+    pub self_tails: usize,
+    pub hidden_roots: usize,
+    pub fork_by_depth: Vec<usize>,
+    pub unfolded_h: usize,
+    pub fold_credit: usize,
+    /// Layout-independent offer choice, counted on this layout. No extra VO is sent.
+    pub fixed_cover_h: usize,
+    pub fixed_cover: Vec<(u32, u32)>,
+}
 
 /// Detailed byte, hash, and latency accounting for a single ADS proof & verification.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct AdsBill {
+    pub proj: Option<ProjCounts>,
     pub postings_bytes: usize,
     pub codes_bytes: usize,
     pub adj_bytes: usize,
@@ -35,7 +57,7 @@ pub struct AdsBill {
 #[derive(Clone, Debug)]
 pub struct ParsedAdsPayload {
     pub selected_clusters: Vec<u32>,
-    /// Selected posting lists aligned 1-to-1 with `selected_clusters` (each strictly sorted).
+    /// Selected posting lists aligned 1-to-1 with `selected_clusters` in committed leaf order.
     pub postings: Vec<Vec<u32>>,
     /// Cluster ID -> index inside `postings`.
     pub cluster_pos: BTreeMap<u32, usize>,
@@ -78,7 +100,7 @@ impl SearchAccessV3 for ParsedAdsPayload {
             .cluster_pos
             .get(&cluster)
             .ok_or(GemError::InvalidMerkleProof)?;
-        Ok(self.postings[ci].binary_search(&id).is_ok())
+        Ok(self.postings[ci].contains(&id))
     }
 
     fn neighbor_member(&self, id: u32, selected: &[u32]) -> CoreResult<bool> {
@@ -86,8 +108,11 @@ impl SearchAccessV3 for ParsedAdsPayload {
             return Ok(self.in_selected_union.contains(&id));
         }
         for &c in selected {
-            let &ci = self.cluster_pos.get(&c).ok_or(GemError::InvalidMerkleProof)?;
-            if self.postings[ci].binary_search(&id).is_ok() {
+            let &ci = self
+                .cluster_pos
+                .get(&c)
+                .ok_or(GemError::InvalidMerkleProof)?;
+            if self.postings[ci].contains(&id) {
                 return Ok(true);
             }
         }
@@ -180,7 +205,7 @@ impl SearchAccessV3 for VerifiedGraphView {
 }
 
 /// Encode the canonical 4-section ADS payload:
-///   0. Selected postings `P_c` (delta-varint)
+///   0. Selected postings `P_c` (length, then packed fixed-width logical IDs)
 ///   1. Fine compact codes for `v_s` (delta-varint)
 ///   2. Original directed adjacency lists for `v_w` (source-relative ZigZag varint)
 ///   3. Rerank digests `r_u` for `v_w \ v_r` (32 B each; `v_r` digests come from rerank VO)
@@ -208,6 +233,18 @@ pub fn encode_ads_payload(
         ));
     }
 
+    if v_s.iter().any(|&u| {
+        !graph
+            .new_to_orig
+            .get(u as usize)
+            .is_some_and(|&orig| graph.orig_to_new.get(orig as usize) == Some(&u) && u != u32::MAX)
+    }) || v_w.iter().any(|u| v_s.binary_search(u).is_err())
+        || v_r.iter().any(|u| v_w.binary_search(u).is_err())
+    {
+        return Err(AdsError::InvalidInput(
+            "invalid reachable ID or S/W/R inclusion".into(),
+        ));
+    }
     let b0 = vo.len();
 
     // Section 0: Postings
@@ -221,12 +258,14 @@ pub fn encode_ads_payload(
         }
         let pl = &graph.postings[ci];
         put_varint(vo, pl.len() as u32);
-        let mut prev = 0u32;
-        for (i, &u) in pl.iter().enumerate() {
-            let delta = if i == 0 { u } else { u - prev - 1 };
-            put_varint(vo, delta);
-            prev = u;
+        let width = posting_width(graph.n_reach);
+        let mut bits = BitWriter::new();
+        for &u in pl {
+            for i in 0..width {
+                bits.push((u >> i) & 1 != 0);
+            }
         }
+        bits.flush_to(vo);
     }
     let b_post = vo.len();
 
@@ -329,27 +368,24 @@ pub fn parse_ads_payload(
                 len, n_reach
             )));
         }
+        let width = posting_width(n_reach);
+        let mut bits = BitReader::new(vo, &mut pos, len * width)?;
         let mut pl = Vec::with_capacity(len);
-        let mut prev = 0u32;
-        for i in 0..len {
-            let delta = get_varint(vo, &mut pos)?;
-            let u = if i == 0 {
-                delta
-            } else {
-                prev.checked_add(1)
-                    .and_then(|x| x.checked_add(delta))
-                    .ok_or_else(|| AdsError::MalformedProof("posting doc_id overflow".into()))?
-            };
-            if (u as usize) >= n_reach {
-                return Err(AdsError::MalformedProof(format!(
-                    "posting doc_id {} >= n_reach {}",
-                    u, n_reach
-                )));
+        let mut seen = BTreeSet::new();
+        for _ in 0..len {
+            let mut u = 0u32;
+            for i in 0..width {
+                u |= (bits.next_bit()? as u32) << i;
             }
-            prev = u;
+            if u as usize >= n_reach || !seen.insert(u) {
+                return Err(AdsError::MalformedProof(
+                    "invalid or duplicate leaf ID".into(),
+                ));
+            }
             pl.push(u);
             in_selected_union.insert(u);
         }
+        bits.finish()?;
         p_h.push(hash_posting(c, &pl, &mut scratch));
         postings.push(pl);
         cluster_pos.insert(c, ci);
@@ -452,11 +488,9 @@ pub fn parse_ads_payload(
         prev_w = u;
 
         let deg = get_varint(vo, &mut pos)? as usize;
-        if deg > n_reach {
-            return Err(AdsError::MalformedProof(format!(
-                "adj degree {} > n_reach {}",
-                deg, n_reach
-            )));
+        // Published rows may contain the same directed edge more than once.
+        if deg > vo.len() - pos {
+            return Err(AdsError::MalformedProof("truncated adjacency".into()));
         }
         let mut nbrs = Vec::with_capacity(deg);
         for _ in 0..deg {
@@ -588,6 +622,7 @@ pub(crate) fn make_bill(
     verify_start: Option<Instant>,
 ) -> AdsBill {
     AdsBill {
+        proj: None,
         postings_bytes: offsets[1] - offsets[0],
         codes_bytes: offsets[2] - offsets[1],
         adj_bytes: offsets[3] - offsets[2],

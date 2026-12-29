@@ -229,8 +229,11 @@ impl AdsIndex {
         let mut vo = Vec::with_capacity(4096);
         let offsets = encode_ads_payload(graph, selected_clusters, v_s, v_w, v_r, &mut vo)?;
 
+        let mut proj = None;
         let (b_meta, hash_count, lb_hash) = match &self.inner {
-            AdsIndexInner::Proj(idx) => idx.prove(graph, selected_clusters, v_s, v_w, &mut vo)?,
+            AdsIndexInner::Proj(idx) => {
+                idx.prove(graph, selected_clusters, v_s, v_w, &mut vo, &mut proj)?
+            }
             AdsIndexInner::CamSplit(idx) => {
                 idx.prove(graph, selected_clusters, v_s, v_w, &mut vo)?
             }
@@ -248,7 +251,7 @@ impl AdsIndex {
             }
         };
 
-        let bill = make_bill(
+        let mut bill = make_bill(
             offsets,
             b_meta,
             vo.len(),
@@ -257,6 +260,7 @@ impl AdsIndex {
             Some(t_start),
             None,
         );
+        bill.proj = proj;
         Ok((vo, bill))
     }
 }
@@ -605,6 +609,7 @@ impl ProjIndex {
         v_s: &[u32],
         v_w: &[u32],
         vo: &mut Vec<u8>,
+        counts: &mut Option<crate::payload::ProjCounts>,
     ) -> AdsResult<(usize, usize, Option<usize>)> {
         let n = graph.n_reach;
         let ns = sel.len();
@@ -956,6 +961,93 @@ impl ProjIndex {
             .prove_slots(sel, |c| self.cl_roots[c], &mut cur, &mut nxt, vo);
         let total_h = act_cl + top_h;
         debug_assert_eq!(vo.len() - b_meta, total_h * 32);
+        if !self.direct {
+            // Count a second, fixed cover without changing the proof. Prefer a
+            // W group, then the smallest (cluster, logical ID) for each demand.
+            let identify = |o: &FoldOffer| {
+                let c = sel[o.ci as usize];
+                let u = graph.postings[c as usize][o.slot as usize];
+                (!is_w[u as usize], c, u)
+            };
+            let mut fixed = BTreeSet::new();
+            let mut fixed_forks = BTreeSet::new();
+            for &u in v_s {
+                let offer = doc_offers[u as usize]
+                    .iter()
+                    .map(|&id| &offers[id as usize])
+                    .min_by_key(|o| identify(o))
+                    .expect("checked nonempty offers");
+                let (_, c, id) = identify(offer);
+                if !fixed.insert((c, id)) {
+                    continue;
+                }
+                let ci = offer.ci as usize;
+                let mut k = (forest.w[ci] + offer.slot as usize) / 2;
+                while k > 0 {
+                    let f = forest.fork_base[ci] as usize + k;
+                    if forest.is_fork[f] != 0 {
+                        fixed_forks.insert(f);
+                    }
+                    k /= 2;
+                }
+            }
+            let mut fork_by_depth = Vec::new();
+            let mut unfolded_h = top_h;
+            for ci in 0..ns {
+                let m = forest.m[ci];
+                if m == 0 {
+                    continue;
+                }
+                unfolded_h += 1;
+                if !forest.active_tree[ci] {
+                    continue;
+                }
+                let w = forest.w[ci];
+                let mut paths = BTreeSet::new();
+                for &slot in &raw_need_ci[ci] {
+                    let mut k = (w + slot as usize) / 2;
+                    while k > 0 && paths.insert(k) {
+                        k /= 2;
+                    }
+                }
+                for k in paths {
+                    if crate::mht::is_nonpad_node(2 * k + 1, m, w) {
+                        unfolded_h += 1;
+                    }
+                    if forest.is_fork[forest.fork_base[ci] as usize + k] != 0 {
+                        let depth = k.ilog2() as usize;
+                        if fork_by_depth.len() <= depth {
+                            fork_by_depth.resize(depth + 1, 0);
+                        }
+                        fork_by_depth[depth] += 1;
+                    }
+                }
+                unfolded_h -= raw_need_ci[ci]
+                    .iter()
+                    .filter(|sl| known_slots_ci[ci].binary_search(sl).is_ok())
+                    .count();
+            }
+            if top_h + forest.base_hashes + fork_by_depth.iter().sum::<usize>() != total_h
+                || unfolded_h < total_h
+            {
+                return Err(AdsError::InvalidInput(
+                    "inconsistent Proj-Fold accounting".into(),
+                ));
+            }
+            *counts = Some(crate::payload::ProjCounts {
+                top: top_h,
+                siblings: outer_h,
+                idle_roots: idle_h,
+                neighbor_groups: inner_h,
+                self_tails: tail_h,
+                hidden_roots: forest.base_hashes,
+                fork_by_depth,
+                unfolded_h,
+                fold_credit: unfolded_h - total_h,
+                fixed_cover_h: top_h + forest.base_hashes + fixed_forks.len(),
+                fixed_cover: fixed.into_iter().collect(),
+            });
+        }
         Ok((b_meta, total_h, lb_cl.map(|lb| lb + top_h)))
     }
 }

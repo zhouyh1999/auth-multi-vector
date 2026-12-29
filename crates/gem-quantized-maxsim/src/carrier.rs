@@ -364,6 +364,8 @@ impl QuantizedSpec {
 /// Quantized query ready for both Raw SIMD and Block IPA verification.
 #[derive(Clone, Debug)]
 pub struct QuantizedQuery {
+    pub request_digest: Option<Hash>,
+    pub requested_k: Option<usize>,
     pub precision: QueryPrecision,
     pub m: usize,
     pub d: usize,
@@ -441,6 +443,8 @@ pub fn quantize_query(q_f32: &[f32], m: usize, spec: &QuantizedSpec) -> QuantRes
         .collect();
 
     Ok(QuantizedQuery {
+        request_digest: None,
+        requested_k: None,
         precision: spec.query_precision,
         m,
         d,
@@ -589,7 +593,7 @@ pub fn compute_dual_rerank_digest(
 }
 
 /// Witness storage per document (zero-expansion `Tq4Packed` for TQ4!).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum DocWitness {
     I16(Vec<i16>),
     I8(Vec<i8>),
@@ -598,7 +602,7 @@ pub enum DocWitness {
 }
 
 /// Precomputed offline quantized & committed representation of a single corpus document.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct QuantizedDoc {
     pub orig_doc_id: u32,
     pub token_count: u16,
@@ -652,6 +656,22 @@ impl QuantizedCorpus {
 
     /// Quantize and commit all documents in parallel from canonical `RawDocumentV3` (FP16 bits).
     pub fn build_from_fp16(spec: QuantizedSpec, raw_docs: &[RawDocumentV3]) -> QuantResult<Self> {
+        let docs = Self::commit_batch(&spec, 0, raw_docs)?;
+        let rerank_digests = docs.iter().map(|d| d.dual_rerank_digest).collect();
+        Ok(Self {
+            spec,
+            docs,
+            sparse_index: None,
+            rerank_digests,
+        })
+    }
+
+    /// Commit a contiguous batch while retaining the original IDs in every binding.
+    pub fn commit_batch(
+        spec: &QuantizedSpec,
+        first: usize,
+        raw_docs: &[RawDocumentV3],
+    ) -> QuantResult<Vec<QuantizedDoc>> {
         spec.validate()?;
         let d = spec.d;
         let h = spec.block_height;
@@ -663,10 +683,10 @@ impl QuantizedCorpus {
             .par_iter()
             .enumerate()
             .map(|(idx, doc)| {
-                if doc.doc_id as usize != idx {
+                if doc.doc_id as usize != first + idx {
                     return Err(QuantError::InvalidSpec(format!(
                         "non-canonical RawDocumentV3 doc_id {} at index {}",
-                        doc.doc_id, idx
+                        doc.doc_id, first + idx
                     )));
                 }
                 if usize::from(doc.dimension) != d || doc.token_count == 0 {
@@ -688,20 +708,14 @@ impl QuantizedCorpus {
                     doc.doc_id,
                     doc.token_count,
                     &doc.coordinate_bits,
-                    &spec,
+                    spec,
                     rot.as_ref(),
                     &lut_tq4,
                 )
             })
             .collect::<QuantResult<Vec<_>>>()?;
 
-        let rerank_digests: Vec<Hash> = docs.iter().map(|d| d.dual_rerank_digest).collect();
-        Ok(Self {
-            spec,
-            docs,
-            sparse_index: None,
-            rerank_digests,
-        })
+        Ok(docs)
     }
 
     /// Quantize and commit a real subset of documents inside a full `n_orig`-document corpus,
@@ -1248,6 +1262,29 @@ pub fn validate_token_metadata(
     Ok(())
 }
 
+pub(crate) fn q0_integer_ranking(
+    table: &[i32],
+    m: usize,
+    new_doc_ids: &[u32],
+    orig_doc_ids: &[u32],
+    doc_offsets: &[usize],
+) -> Vec<(u32, u32, i64)> {
+    let n_tok = *doc_offsets.last().unwrap_or(&0);
+    let mut exact: Vec<_> = (0..new_doc_ids.len())
+        .map(|i| {
+            let sum: i64 = (0..m)
+                .map(|j| {
+                    let row = &table[j * n_tok + doc_offsets[i]..j * n_tok + doc_offsets[i + 1]];
+                    i64::from(*row.iter().max().expect("checked nonempty document"))
+                })
+                .sum();
+            (new_doc_ids[i], orig_doc_ids[i], sum)
+        })
+        .collect();
+    exact.sort_unstable_by_key(|&(u, orig, s)| (std::cmp::Reverse(s), orig, u));
+    exact
+}
+
 /// Canonical deterministic MaxSim reconstruction from query-major integer dot table `Y` (`m * total_tokens`)
 /// and authenticated per-token metadata. Strictly initializes `best = f64::NEG_INFINITY` (zero-padding isolated).
 #[allow(clippy::too_many_arguments)]
@@ -1265,12 +1302,32 @@ pub fn compute_maxsim_from_table(
     let m = q.m;
     let n_docs = new_doc_ids.len();
     let n_tok = *doc_offsets.last().unwrap_or(&0);
-    if table.len() != m * n_tok {
-        return Err(QuantError::MalformedVo("score table length mismatch".into()));
+    if orig_doc_ids.len() != n_docs
+        || doc_lens.len() != n_docs
+        || doc_offsets.len() != n_docs + 1
+        || doc_offsets[0] != 0
+        || doc_offsets
+            .windows(2)
+            .zip(doc_lens)
+            .any(|(w, &len)| len == 0 || w[1].checked_sub(w[0]) != Some(len))
+        || m.checked_mul(n_tok) != Some(table.len())
+        || m > u16::MAX as usize
+    {
+        return Err(QuantError::MalformedVo(
+            "score table length mismatch".into(),
+        ));
     }
     validate_token_metadata(spec.carrier, spec.mars_enabled, n_tok, meta1_bits, meta2_bits)?;
 
     let q_scale = q.scale * spec.carrier.global_lut_scale(spec.d);
+    // At most u16::MAX signed i32 row maxima. Rank before converting to display units.
+    if spec.carrier == CarrierKind::Q0Fp16 {
+        let exact = q0_integer_ranking(table, m, new_doc_ids, orig_doc_ids, doc_offsets);
+        return Ok(exact
+            .into_iter()
+            .map(|(u, orig, s)| (u, orig, s as f64 * q_scale))
+            .collect());
+    }
     let (hm, oc) = if spec.mars_enabled {
         (16.0, -248.0)
     } else {
@@ -1288,14 +1345,7 @@ pub fn compute_maxsim_from_table(
                 let sum_q = q.row_sums[qi] as f64;
                 let mut best = f64::NEG_INFINITY;
                 match spec.carrier {
-                    CarrierKind::Q0Fp16 => {
-                        for &y in row {
-                            let s = (y as f64) * q_scale;
-                            if s > best {
-                                best = s;
-                            }
-                        }
-                    }
+                    CarrierKind::Q0Fp16 => unreachable!("handled above"),
                     CarrierKind::Q1Rsq8Sym | CarrierKind::Q3Tq4LutI10 => {
                         for (k, &y) in row.iter().enumerate() {
                             let alpha = f64::from(f32::from_bits(meta1_bits[t0 + k]));
@@ -1339,6 +1389,5 @@ pub fn compute_maxsim_from_table(
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.0.cmp(&b.0))
     });
-    let _ = doc_lens;
     Ok(scores)
 }

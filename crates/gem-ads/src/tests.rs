@@ -650,3 +650,110 @@ fn exhaustive_meta_bit_flips_and_large_non_power_of_two_mht_parity() {
         }
     }
 }
+
+#[test]
+fn independent_slots_preserve_duplicate_directed_rows_and_reject_bad_wire() {
+    let input = ReachableInput {
+        n_orig: 4,
+        nc: 3,
+        cluster_entries: vec![Some(0), Some(0), None],
+        postings: vec![vec![0, 1, 2, 3], vec![0, 2], vec![]],
+        token_counts: vec![1; 4],
+        codes: vec![vec![0], vec![1], vec![2], vec![3]],
+        adj: vec![vec![2, 2, 2, 2], vec![], vec![3], vec![]],
+        rerank_digests: vec![[1; 32]; 4],
+    };
+    let g = ReachableGraph::build(&input).unwrap();
+    assert_eq!(g.n_real_eps, 1);
+    assert_eq!(g.reach_to_orig, [0, 2, 3]);
+    let rel = RelabeledGraph::from_reachable_identity(&g).unwrap();
+    assert!(
+        rel.clone()
+            .with_leaf_orders(vec![vec![0, 1, 2], vec![1, 1], vec![]])
+            .is_err()
+    );
+    let rel = rel
+        .with_leaf_orders(vec![vec![0, 1, 2], vec![1, 0], vec![]])
+        .unwrap();
+    let ads = AdsIndex::build(AdsScheme::ProjFold, &rel).unwrap();
+    let (sel, s, w) = (&[0, 1][..], &[0, 1, 2][..], &[0, 1][..]);
+    assert!(ads.prove(&rel, sel, &[u32::MAX], &[], &[]).is_err());
+    let (vo, bill) = ads.prove(&rel, sel, s, w, &[]).unwrap();
+    let verify = |wire: &[u8]| {
+        verify_ads_vo(
+            AdsScheme::ProjFold,
+            3,
+            3,
+            ads.root,
+            sel,
+            s,
+            w,
+            &BTreeMap::new(),
+            wire,
+        )
+    };
+    let (view, _) = verify(&vo).unwrap();
+    assert_eq!(view.postings_for_cluster(1).unwrap(), [1, 0]);
+    assert!(view.entry_member(0, 1).unwrap());
+    assert_eq!(view.adjacency(0).unwrap(), [1, 1, 1, 1]);
+    let mut wire = vo.clone();
+    wire[3] = 4; // [0,1] also valid membership, wrong committed order
+    assert!(verify(&wire).is_err());
+    for corrupt in [0u8, 3, 0x81] {
+        // duplicate, out of range, high padding
+        let mut wire = vo.clone();
+        wire[3] = corrupt;
+        assert!(parse_ads_payload(&wire, sel, 3).is_err());
+    }
+    let mut wire = vo.clone();
+    wire[bill.postings_bytes + bill.codes_bytes + 3] = 0; // alter first directed neighbor
+    assert!(verify(&wire).is_err());
+    for i in 0..vo.len() {
+        assert!(verify(&vo[..i]).is_err());
+    }
+}
+
+#[test]
+fn cluster_layout_is_deterministic_and_covers_each_reachable_member_only() {
+    let g = ReachableGraph::build(&make_test_graph_input()).unwrap();
+    for mode in [
+        crate::ClusterLayout::DocId,
+        crate::ClusterLayout::W09,
+        crate::ClusterLayout::ppr(0.2, 0.),
+        crate::ClusterLayout::ppr(0.2, 0.5),
+    ] {
+        let rows = crate::build_layout(&g, mode).unwrap();
+        assert_eq!(rows, crate::build_layout(&g, mode).unwrap());
+        assert!(rows[4].contains(&47) && rows[6].is_empty());
+        let rel = RelabeledGraph::from_reachable_identity(&g)
+            .unwrap()
+            .with_leaf_orders(rows)
+            .unwrap();
+        assert_eq!(g.adj, rel.adj);
+        let idx = AdsIndex::build(AdsScheme::ProjFold, &rel).unwrap();
+        let sel: Vec<_> = (0..8).collect();
+        for step in 1..=8 {
+            let s: Vec<_> = (0..48).step_by(step).collect();
+            let w: Vec<_> = s.iter().copied().step_by(2).collect();
+            let (vo, bill) = idx.prove(&rel, &sel, &s, &w, &[]).unwrap();
+            let (_, checked) = verify_ads_vo(
+                AdsScheme::ProjFold,
+                48,
+                8,
+                idx.root,
+                &sel,
+                &s,
+                &w,
+                &BTreeMap::new(),
+                &vo,
+            )
+            .unwrap();
+            let h = bill.proj.unwrap();
+            assert_eq!(
+                checked.hash_count,
+                h.hidden_roots + h.top + h.fork_by_depth.iter().sum::<usize>()
+            );
+            assert_eq!(h.unfolded_h, checked.hash_count + h.fold_credit);
+        }
+    }
+}
