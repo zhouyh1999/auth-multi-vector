@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bincode.workspace = true
 curve25519-dalek.workspace = true
 gem-core = { path = "../gem-core" }
 gem-matrix-proof = { path = "../gem-matrix-proof" }

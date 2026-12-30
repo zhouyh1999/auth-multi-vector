@@ -28,7 +28,13 @@ pub struct ProjCounts {
     pub self_tails: usize,
     pub hidden_roots: usize,
     pub fork_by_depth: Vec<usize>,
+    /// Eq. (23) plus actual top proof, before ANY local sibling discounts.
     pub unfolded_h: usize,
+    /// Requested (cluster, logical document) pairs before bitmap canonicalization.
+    pub raw_cover: Vec<(u32, u32)>,
+    pub padding_credit: usize,
+    pub known_credit: usize,
+    /// Total discount, including the public padding.
     pub fold_credit: usize,
     /// Layout-independent offer choice, counted on this layout. No extra VO is sent.
     pub fixed_cover_h: usize,

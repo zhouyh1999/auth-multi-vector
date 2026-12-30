@@ -48,6 +48,14 @@ impl ClusterLayout {
     }
 }
 
+/// Exact never times out into an approximate answer. Large runs may opt in
+/// to Hybrid, which still solves every induced block up to 32 members exactly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CutPolicy {
+    #[default]
+    Exact,
+    Hybrid,
+}
 type Edge = (usize, usize, f64);
 #[derive(Debug)]
 pub struct ClusterModel {
@@ -106,6 +114,14 @@ impl Semantic {
 }
 
 pub fn build_layout(g: &ReachableGraph, mode: ClusterLayout) -> AdsResult<Vec<Vec<u32>>> {
+    build_layout_with_policy(g, mode, CutPolicy::Exact)
+}
+
+pub fn build_layout_with_policy(
+    g: &ReachableGraph,
+    mode: ClusterLayout,
+    policy: CutPolicy,
+) -> AdsResult<Vec<Vec<u32>>> {
     mode.validate()?;
     if mode == ClusterLayout::DocId {
         return Ok(g.postings.clone());
@@ -113,7 +129,7 @@ pub fn build_layout(g: &ReachableGraph, mode: ClusterLayout) -> AdsResult<Vec<Ve
     let semantic = Semantic::new(g);
     (0..g.nc)
         .into_par_iter()
-        .map(|c| Ok(model(g, c, mode, &semantic)?.order))
+        .map(|c| Ok(model(g, c, mode, &semantic, policy)?.order))
         .collect()
 }
 /// Inspect one cluster without retaining all clusters' probability vectors in a publication.
@@ -122,8 +138,17 @@ pub fn inspect_cluster(
     c: usize,
     mode: ClusterLayout,
 ) -> AdsResult<ClusterModel> {
+    inspect_cluster_with_policy(g, c, mode, CutPolicy::Exact)
+}
+
+pub fn inspect_cluster_with_policy(
+    g: &ReachableGraph,
+    c: usize,
+    mode: ClusterLayout,
+    policy: CutPolicy,
+) -> AdsResult<ClusterModel> {
     mode.validate()?;
-    model(g, c, mode, &Semantic::new(g))
+    model(g, c, mode, &Semantic::new(g), policy)
 }
 
 fn model(
@@ -131,6 +156,7 @@ fn model(
     c: usize,
     mode: ClusterLayout,
     sem: &Semantic,
+    policy: CutPolicy,
 ) -> AdsResult<ClusterModel> {
     let members = g
         .postings
@@ -233,7 +259,7 @@ fn model(
     }
     out.edges = weights.into_iter().map(|((u, v), w)| (u, v, w)).collect();
     out.order.clear();
-    out.root_cut = split(members, &out.edges, &mut out.order);
+    out.root_cut = split(members, &out.edges, &mut out.order, policy);
     Ok(out)
 }
 
@@ -295,34 +321,161 @@ fn grow(n: usize, a: usize, edges: &[Edge]) -> Vec<bool> {
     left
 }
 
-fn split(ids: &[u32], edges: &[Edge], out: &mut Vec<u32>) -> f64 {
+fn prefer(trial: &[bool], best: &mut Vec<bool>, w: &mut f64, edges: &[Edge]) {
+    let value = cost(trial, edges);
+    if value < *w || (value == *w && trial > best.as_slice()) {
+        best.copy_from_slice(trial);
+        *w = value;
+    }
+}
+
+// Improve an incumbent by exchanges that preserve both capacities. The
+// pair correction removes the twice-counted gain on their mutual edge.
+fn refine(left: &mut [bool], edges: &[Edge]) {
+    let n = left.len();
+    for _ in 0..12 {
+        let mut gain = vec![0.; n];
+        for &(u, v, w) in edges {
+            let delta = if left[u] == left[v] { -w } else { w };
+            gain[u] += delta;
+            gain[v] += delta;
+        }
+        let end = |side| {
+            let mut ids: Vec<_> = (0..n).filter(|&i| left[i] == side).collect();
+            ids.sort_unstable_by(|&i, &j| gain[j].total_cmp(&gain[i]).then(i.cmp(&j)));
+            ids.truncate(32);
+            ids
+        };
+        let (l, r) = (end(true), end(false));
+        let mut exchange = None;
+        let mut best_gain = 0.;
+        for &u in &l {
+            for &v in &r {
+                let pair = (u.min(v), u.max(v));
+                let correction = edges
+                    .binary_search_by_key(&pair, |&(a, b, _)| (a, b))
+                    .map_or(0., |i| 2. * edges[i].2);
+                let net = gain[u] + gain[v] - correction;
+                if net > best_gain {
+                    exchange = Some((u, v));
+                    best_gain = net;
+                }
+            }
+        }
+        let Some((u, v)) = exchange else { break };
+        let old = cost(left, edges);
+        left.swap(u, v);
+        if cost(left, edges) >= old {
+            left.swap(u, v);
+            break;
+        }
+    }
+}
+
+// Depth-first branch and bound. Only crossings with BOTH endpoints fixed
+// are charged in the bound. This is a subsequence of the complete sum, in
+// the same order, with nonnegative terms. Strict '>' preserves equal-cost
+// alternatives for the ID tie break. No bit-mask limit or recursive stack.
+fn exact(n: usize, a: usize, edges: &[Edge], best: &mut Vec<bool>, value: &mut f64) {
+    let mut degree = vec![0.; n];
+    for &(u, v, w) in edges {
+        degree[u] += w;
+        degree[v] += w;
+    }
+    let mut order: Vec<_> = (0..n).collect();
+    order.sort_unstable_by(|&i, &j| degree[j].total_cmp(&degree[i]).then(i.cmp(&j)));
+    let mut rank = vec![0; n];
+    for (i, &u) in order.iter().enumerate() {
+        rank[u] = i;
+    }
+    let mut trial = vec![false; n];
+    let mut stack = vec![(0usize, 0usize, true), (0, 0, false)];
+    while let Some((depth, count, side)) = stack.pop() {
+        let u = order[depth];
+        if a == n - a && u == 0 && !side {
+            continue;
+        }
+        trial[u] = side;
+        let used = count + usize::from(side);
+        let rest = n - depth - 1;
+        if used > a || used + rest < a {
+            continue;
+        }
+        if used == a || used + rest == a {
+            for &i in &order[depth + 1..] {
+                trial[i] = used < a;
+            }
+            prefer(&trial, best, value, edges);
+            continue;
+        }
+        let mut bound = 0.;
+        for &(i, j, w) in edges {
+            if rank[i] <= depth && rank[j] <= depth && trial[i] != trial[j] {
+                bound += w;
+                if bound > *value {
+                    break;
+                }
+            }
+        }
+        if bound <= *value {
+            let preferred = best[order[depth + 1]];
+            stack.push((depth + 1, used, !preferred));
+            stack.push((depth + 1, used, preferred));
+        }
+    }
+}
+
+fn solve(n: usize, a: usize, edges: &[Edge], policy: CutPolicy) -> (Vec<bool>, f64) {
+    let mut left: Vec<_> = (0..n).map(|i| i < a).collect();
+    let mut best = cost(&left, edges);
+    // ID prefix is the lexicographically preferred solution at zero cost.
+    if best == 0. {
+        return (left, best);
+    }
+    let mut trial = grow(n, a, edges);
+    prefer(&trial, &mut left, &mut best, edges);
+    refine(&mut trial, edges);
+    if a == n - a && !trial[0] {
+        for bit in &mut trial {
+            *bit = !*bit;
+        }
+    }
+    prefer(&trial, &mut left, &mut best, edges);
+    if policy == CutPolicy::Exact || n <= 32 {
+        exact(n, a, edges, &mut left, &mut best);
+    }
+    (left, best)
+}
+
+/// Replay a single Eq. (39) decision on a fixed induced graph, with vertices
+/// in ascending ID order. Useful when comparing cuts across layout revisions.
+pub fn capacity_cut(
+    n: usize,
+    edges: &[(usize, usize, f64)],
+    policy: CutPolicy,
+) -> AdsResult<(Vec<bool>, f64)> {
+    if n < 2
+        || n > u32::MAX as usize
+        || edges
+            .iter()
+            .any(|&(u, v, w)| u >= v || v >= n || !w.is_finite() || w < 0.)
+        || !edges
+            .windows(2)
+            .all(|e| (e[0].0, e[0].1) < (e[1].0, e[1].1))
+    {
+        return Err(AdsError::InvalidInput("invalid ordered cut graph".into()));
+    }
+    Ok(solve(n, n.next_power_of_two() / 2, edges, policy))
+}
+
+fn split(ids: &[u32], edges: &[Edge], out: &mut Vec<u32>, policy: CutPolicy) -> f64 {
     let n = ids.len();
     if n <= 1 || edges.is_empty() {
         out.extend_from_slice(ids);
         return 0.;
     }
-    // Skip levels where the whole right child is padding.
     let a = n.next_power_of_two() / 2;
-    let mut left: Vec<bool> = (0..n).map(|i| i < a).collect();
-    let mut best = cost(&left, edges);
-    let mut consider = |trial: Vec<bool>| {
-        let w = cost(&trial, edges);
-        // With fixed cardinalities a true bit at the first differing position
-        // puts the smaller original ID on the left.
-        if w < best || (w == best && trial > left) {
-            best = w;
-            left = trial;
-        }
-    };
-    if n <= 10 {
-        for mask in 1usize..(1 << n) {
-            if mask.count_ones() as usize == a && (2 * a != n || mask & 1 == 1) {
-                consider((0..n).map(|i| mask & (1 << i) != 0).collect());
-            }
-        }
-    } else {
-        consider(grow(n, a, edges));
-    }
+    let (left, best) = solve(n, a, edges, policy);
     let mut pos = vec![0; n];
     let mut parts = [Vec::with_capacity(a), Vec::with_capacity(n - a)];
     let mut induced = [vec![], vec![]];
@@ -337,7 +490,7 @@ fn split(ids: &[u32], edges: &[Edge], out: &mut Vec<u32>) -> f64 {
         }
     }
     for i in 0..2 {
-        split(&parts[i], &induced[i], out);
+        split(&parts[i], &induced[i], out, policy);
     }
     best
 }

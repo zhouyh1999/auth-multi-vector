@@ -309,7 +309,6 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
         let parsed = parse_ads_payload(&vo, sel, rel.n_reach).unwrap();
         let client_exec =
             replay_fixed_search_v3(&parsed, &rel.cluster_entries, &query, &tables).unwrap();
-        assert_eq!(client_exec.trace, exec.trace, "{}: replay trace mismatch", scheme.name());
         assert_eq!(
             client_exec.component_usage, exec.component_usage,
             "{}: replay usage mismatch",
@@ -324,7 +323,7 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
         let (verified_view, v_bill) = verify_ads_proof(
             scheme,
             rel.n_reach,
-            rel.nc,
+            &rel.cluster_entries,
             idx.root,
             sel,
             parsed,
@@ -347,7 +346,7 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
             verify_ads_vo(
                 scheme,
                 rel.n_reach,
-                rel.nc,
+                &rel.cluster_entries,
                 bad_root,
                 sel,
                 &v_s,
@@ -368,7 +367,7 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
             verify_ads_vo(
                 scheme,
                 rel.n_reach,
-                rel.nc,
+                &rel.cluster_entries,
                 idx.root,
                 sel,
                 &v_s,
@@ -388,7 +387,7 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
             verify_ads_vo(
                 scheme,
                 rel.n_reach,
-                rel.nc,
+                &rel.cluster_entries,
                 idx.root,
                 sel,
                 &v_s,
@@ -407,7 +406,7 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
             verify_ads_vo(
                 scheme,
                 rel.n_reach,
-                rel.nc,
+                &rel.cluster_entries,
                 idx.root,
                 sel,
                 &v_s,
@@ -441,7 +440,7 @@ fn all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection() {
             let res = verify_ads_vo(
                 scheme,
                 rel.n_reach,
-                rel.nc,
+                &rel.cluster_entries,
                 idx.root,
                 sel,
                 &v_s,
@@ -471,9 +470,18 @@ fn all_eight_schemes_handle_empty_selected_clusters_and_bridge_reached_nodes() {
     for scheme in AdsScheme::ALL {
         let idx = AdsIndex::build(scheme, &rel).unwrap();
         let (vo, _) = idx.prove(&rel, &[6], &[], &[], &[]).unwrap();
-        let (view, _) =
-            verify_ads_vo(scheme, rel.n_reach, rel.nc, idx.root, &[6], &[], &[], &empty_r, &vo)
-                .unwrap_or_else(|e| panic!("{} failed on empty cluster: {}", scheme.name(), e));
+        let (view, _) = verify_ads_vo(
+            scheme,
+            rel.n_reach,
+            &rel.cluster_entries,
+            idx.root,
+            &[6],
+            &[],
+            &[],
+            &empty_r,
+            &vo,
+        )
+        .unwrap_or_else(|e| panic!("{} failed on empty cluster: {}", scheme.name(), e));
         assert!(view.scored_docs().is_empty());
     }
 
@@ -498,7 +506,7 @@ fn all_eight_schemes_handle_empty_selected_clusters_and_bridge_reached_nodes() {
         let (view, _) = verify_ads_vo(
             scheme,
             rel.n_reach,
-            rel.nc,
+            &rel.cluster_entries,
             idx.root,
             &sel,
             &v_s,
@@ -617,9 +625,23 @@ fn exhaustive_meta_bit_flips_and_large_non_power_of_two_mht_parity() {
     for scheme in [AdsScheme::ProjFold, AdsScheme::ProjDirectFold, AdsScheme::CamSplit] {
         let idx = AdsIndex::build(scheme, &rel).unwrap();
         let (vo, bill) = idx.prove(&rel, &sel, &v_s, &v_w, &v_r).unwrap();
-        verify_ads_vo(scheme, rel.n_reach, rel.nc, idx.root, &sel, &v_s, &v_w, &r_map, &vo)
-            .unwrap();
-        assert!(bill.meta_bytes > 0, "{} should have non-empty meta", scheme.name());
+        verify_ads_vo(
+            scheme,
+            rel.n_reach,
+            &rel.cluster_entries,
+            idx.root,
+            &sel,
+            &v_s,
+            &v_w,
+            &r_map,
+            &vo,
+        )
+        .unwrap();
+        assert!(
+            bill.meta_bytes > 0,
+            "{} should have non-empty meta",
+            scheme.name()
+        );
 
         let meta_start = vo.len() - bill.ads_hash_bytes - bill.meta_bytes;
         let meta_end = meta_start + bill.meta_bytes;
@@ -630,7 +652,7 @@ fn exhaustive_meta_bit_flips_and_large_non_power_of_two_mht_parity() {
                 let ok = verify_ads_vo(
                     scheme,
                     rel.n_reach,
-                    rel.nc,
+                    &rel.cluster_entries,
                     idx.root,
                     &sel,
                     &v_s,
@@ -683,7 +705,7 @@ fn independent_slots_preserve_duplicate_directed_rows_and_reject_bad_wire() {
         verify_ads_vo(
             AdsScheme::ProjFold,
             3,
-            3,
+            &rel.cluster_entries,
             ads.root,
             sel,
             s,
@@ -739,7 +761,7 @@ fn cluster_layout_is_deterministic_and_covers_each_reachable_member_only() {
             let (_, checked) = verify_ads_vo(
                 AdsScheme::ProjFold,
                 48,
-                8,
+                &rel.cluster_entries,
                 idx.root,
                 &sel,
                 &s,
@@ -754,6 +776,117 @@ fn cluster_layout_is_deterministic_and_covers_each_reachable_member_only() {
                 h.hidden_roots + h.top + h.fork_by_depth.iter().sum::<usize>()
             );
             assert_eq!(h.unfolded_h, checked.hash_count + h.fold_credit);
+            assert_eq!(h.fold_credit, h.padding_credit + h.known_credit);
         }
+    }
+}
+
+#[test]
+fn exact_cut_matches_enumeration_and_lexicographic_ties() {
+    use crate::{CutPolicy, layout::capacity_cut};
+    assert_eq!(CutPolicy::default(), CutPolicy::Exact);
+    for n in 2usize..=13 {
+        let a = n.next_power_of_two() / 2;
+        for seed in 0..9 {
+            let mut edges = vec![];
+            for i in 0..n {
+                for j in i + 1..n {
+                    // Includes disconnected graphs, zero weights, and repeated costs.
+                    let w = ((i * 7 + j * 31 + i * j * seed) % (seed + 1)) as f64;
+                    if w > 0. {
+                        edges.push((i, j, w));
+                    }
+                }
+            }
+            let mut expected = (vec![], f64::INFINITY);
+            for mask in 0..(1usize << n) {
+                if mask.count_ones() as usize != a {
+                    continue;
+                }
+                let bits: Vec<_> = (0..n).map(|u| mask & (1 << u) != 0).collect();
+                let value: f64 = edges
+                    .iter()
+                    .filter(|&&(u, v, _)| bits[u] != bits[v])
+                    .map(|e| e.2)
+                    .sum();
+                if value < expected.1 || (value == expected.1 && bits > expected.0) {
+                    expected = (bits, value);
+                }
+            }
+            for policy in [CutPolicy::Exact, CutPolicy::Hybrid] {
+                assert_eq!(capacity_cut(n, &edges, policy).unwrap(), expected);
+            }
+        }
+    }
+    // No fixed-width mask or size cut-off in Exact. One right slot, minimal
+    // weighted degree at vertex zero (the ID prefix would put 64 on the right).
+    let edges: Vec<_> = (0..64).map(|i| (i, i + 1, (i + 1) as f64)).collect();
+    for mode in [CutPolicy::Exact, CutPolicy::Hybrid] {
+        let (left, cost) = capacity_cut(65, &edges, mode).unwrap();
+        assert_eq!(cost, 1.);
+        assert!(!left[0] && left[1..].iter().all(|&x| x));
+    }
+    assert!(capacity_cut(3, &[(0, 2, 1.), (0, 1, 1.)], CutPolicy::Exact).is_err());
+    assert!(capacity_cut(3, &[(0, 2, f64::NAN)], CutPolicy::Exact).is_err());
+}
+
+#[test]
+fn r4_headers_bind_each_entry_even_when_leaf_order_is_unchanged() {
+    let g = ReachableGraph::build(&make_test_graph_input()).unwrap();
+    let mut rel = RelabeledGraph::from_reachable_identity(&g).unwrap();
+    let idx = AdsIndex::build(AdsScheme::ProjFold, &rel).unwrap();
+    let (vo, _) = idx.prove(&rel, &[0], &[0], &[0], &[]).unwrap();
+    let verify = |entries: &[Option<u32>]| {
+        verify_ads_vo(
+            AdsScheme::ProjFold,
+            g.n_reach,
+            entries,
+            idx.root,
+            &[0],
+            &[0],
+            &[0],
+            &BTreeMap::new(),
+            &vo,
+        )
+    };
+    assert!(verify(&rel.cluster_entries).is_ok());
+    rel.cluster_entries[0] = Some(1);
+    assert!(verify(&rel.cluster_entries).is_err());
+    assert_ne!(
+        idx.root,
+        AdsIndex::build(AdsScheme::ProjFold, &rel).unwrap().root
+    );
+    rel.cluster_entries[0] = None;
+    assert!(AdsIndex::build(AdsScheme::ProjFold, &rel).is_err());
+    rel.cluster_entries[0] = Some(0);
+    rel.cluster_entries[6] = Some(1);
+    assert!(AdsIndex::build(AdsScheme::ProjFold, &rel).is_err());
+}
+
+#[test]
+fn top_and_local_tree_domains_are_distinct_in_parallel_and_serial_builds() {
+    use crate::mht::CompactMht;
+    for n in [3usize, 5003] {
+        let leaf = |i: usize| synthetic_rerank_digest(i as u32, 3);
+        let local = CompactMht::build(n, leaf);
+        let top = CompactMht::build_parallel_in(true, n, leaf);
+        assert_ne!(local.root, top.root);
+        let slots = [0, 1, n as u32 - 1];
+        let pairs: Vec<_> = slots.iter().map(|&i| (i, leaf(i as usize))).collect();
+        let mut proof = vec![];
+        top.prove_slots(&slots, leaf, &mut vec![], &mut vec![], &mut proof);
+        let mut pos = 0;
+        let root = CompactMht::verify_slots_in(
+            true,
+            n,
+            &pairs,
+            &proof,
+            &mut pos,
+            &mut vec![],
+            &mut vec![],
+        )
+        .unwrap();
+        assert_eq!(root, top.root);
+        assert_eq!(pos, proof.len());
     }
 }

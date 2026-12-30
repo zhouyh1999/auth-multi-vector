@@ -1,0 +1,130 @@
+{
+  "reach": 58,
+  "excluded": [
+    3,
+    14,
+    25,
+    36,
+    47,
+    58
+  ],
+  "eps": [
+    0,
+    2,
+    4,
+    5,
+    6,
+    7
+  ],
+  "locally_unreachable_by_cluster": [
+    [
+      4,
+      5,
+      12,
+      16,
+      28,
+      33,
+      45,
+      53
+    ],
+    [
+      20,
+      35
+    ],
+    [
+      5,
+      9,
+      13,
+      23,
+      26,
+      29,
+      37,
+      38,
+      40,
+      41,
+      45,
+      46,
+      49,
+      51,
+      53,
+      54,
+      62
+    ],
+    [
+      13,
+      24,
+      29,
+      38,
+      51
+    ],
+    [
+      13,
+      17,
+      22,
+      27,
+      29
+    ],
+    [
+      15,
+      28
+    ],
+    [
+      5
+    ],
+    []
+  ],
+  "slot_count": 177,
+  "unique_codes": 15,
+  "document_digests": 58,
+  "codebook_root": "342d71606ee6e8804eb85c4275167ef527c9fc68f06c2234d4cebc7c8ea1ace9",
+  "entry_digest": "b65b188acc709453ac78620b7f2ec59f130d84bab6332dd6a4b8fcb48e7e4cd8",
+  "r3_reference_blocks": 165,
+  "control_splits": 340,
+  "errors": {
+    "transition": 1.1102230246251565e-16,
+    "restart": 0.0,
+    "pi": 9.492406860545088e-15,
+    "sum_pi": 2.220446049250313e-16,
+    "edges": 9.492406860545088e-15,
+    "edge_mass": 4.551914400963142e-15,
+    "root_cut": 4.440892098500626e-15,
+    "r3_minimum": 0.0
+  },
+  "roots": {
+    "docid": "b085cca7dc091a2476b0ca5f51ea35307b881c5fd37927d56a7cf98fd232441e",
+    "ep": "41ff21521a20b0f2f540b51301b5e0d19ade0aa9623f0a8d1282e01f4a4b2dd2",
+    "uniform": "2de81de4ab91ae51d33e6cf34e9f8b36a2ffdbca10dbae66fc723da564531a14",
+    "w09": "84e65e07b5ba44c88166e2ee88d24d82218aa535adad8041545dd234b39a23fa"
+  },
+  "small": 153,
+  "large": 17,
+  "suboptimal": 0,
+  "total_partitions": 136264,
+  "queries": {
+    "queries": 30,
+    "compared": 1020,
+    "expanded": 416,
+    "reranked": 237,
+    "examined": 2496,
+    "pruned": 418,
+    "stops": 78,
+    "table_cells": 1679,
+    "doc_cells": 2913,
+    "over_ef": 2,
+    "short_k": 2,
+    "empty_selected": 21,
+    "shared_ep": 9
+  },
+  "graph_bytes_checked": 376568,
+  "cb_wire_errors": 0,
+  "doc_wire_errors": 0,
+  "cb_subtotal_differences": 240,
+  "doc_subtotal_differences": 240,
+  "fresh_verified": 240,
+  "archive_rows_checked": 192,
+  "h_cases": 120,
+  "h_min": 0,
+  "h_max": 51,
+  "known_discount_cases": 73,
+  "wire_vs_raw_23": 81
+}

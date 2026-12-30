@@ -145,7 +145,13 @@ fn checked_request(
         bincode::serialized_size(&vo.rerank_vo)?,
     ];
     ensure!(
-        wire.iter().sum::<u64>() == bytes.len() as u64,
+        wire.iter().sum::<u64>() == bytes.len() as u64
+            && wire[2] as usize == server.codebook_bill.total_wire_bytes
+            && wire[2] as usize == r.codebook_bill.total_wire_bytes
+            && wire[4] as usize == server.rerank_bill.total_wire_bytes
+            && wire[4] as usize == r.rerank_bill.total_wire_bytes
+            && proj.unfolded_h == a.hash_count + proj.fold_credit
+            && proj.fold_credit == proj.padding_credit + proj.known_credit,
         "wire fields mismatch"
     );
     let row = json!({
@@ -198,10 +204,31 @@ fn run(plan: RunPlan) -> Result<()> {
     let mut count = 0;
     let mut covers = BTreeMap::new();
     let mut archive = None;
+    let mut common_build = None;
+    let mut common_ppr = None;
     let layout_set = layouts.clone();
     for layout in layouts {
         let pin = &pins[&layout];
         let p = Publication::open(&plan.snapshot, &layout, pin)?;
+        let mut build = p.config.clone();
+        if let Some(gem_ads::ClusterLayout::Ppr {
+            alpha,
+            tolerance,
+            max_iterations,
+            ..
+        }) = build.cluster_layout.take()
+        {
+            let params = (alpha, tolerance, max_iterations);
+            ensure!(
+                *common_ppr.get_or_insert(params) == params,
+                "different PPR parameters"
+            );
+        }
+        let encoded = bincode::serialize(&build)?;
+        ensure!(
+            common_build.get_or_insert_with(|| encoded.clone()) == &encoded,
+            "different build settings between layouts"
+        );
         let manifest = &p.owner.signed_manifest.manifest;
         let digest = manifest.archive_digest.context("missing archive binding")?;
         if let Some(prev) = archive {
@@ -221,7 +248,7 @@ fn run(plan: RunPlan) -> Result<()> {
             for repeat in 0..plan.repeat {
                 for (visit, cached) in [("cold", None), ("warm", Some(&cache))] {
                     let mut record = json!({"trial_count":plan.repeat,"query_count":ids.len(),"layout_set":layout_set,"query_id":id,"repeat":repeat,"visit":visit,"layout":layout,
-                        "build":p.config,"threads":rayon::current_num_threads(),"params":q.params,
+                        "protocol_version":manifest.protocol_version,"build":p.config,"threads":rayon::current_num_threads(),"params":q.params,
                         "pin":hex::encode(pin.digest),"archive":hex::encode(digest),"query_digest":query_hash,
                         "bootstrap_bytes":bootstrap_bytes,"reach":manifest.n_reach,"excluded":manifest.n_excluded,
                         "real_eps":manifest.n_real_eps});

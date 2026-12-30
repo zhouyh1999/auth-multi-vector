@@ -82,6 +82,7 @@ pub struct PublicationConfig {
     pub lambda: f64,
     pub batch_size: usize,
     pub controls: bool,
+    pub cut_policy: gem_ads::CutPolicy,
 }
 impl Default for PublicationConfig {
     fn default() -> Self {
@@ -92,6 +93,7 @@ impl Default for PublicationConfig {
             lambda: 0.5,
             batch_size: 256,
             controls: false,
+            cut_policy: gem_ads::CutPolicy::Exact,
         }
     }
 }
@@ -100,6 +102,7 @@ struct Header {
     config: V2BuildConfig,
     signed: V2SignedManifest,
 }
+const HEADER_MAGIC: &[u8] = b"GEM-R4\0";
 pub type Pins = BTreeMap<String, SnapshotPin>;
 fn file_digest(path: &Path) -> Result<Hash> {
     let mut h = Sha256::new();
@@ -204,7 +207,8 @@ where
     }
     let mut pins = Pins::new();
     for (name, mode) in layouts {
-        let cfg = config(mode)?;
+        let mut cfg = config(mode)?;
+        cfg.cut_policy = opts.cut_policy;
         let corpus = disk_corpus(spec.clone(), &catalog.records);
         let owner = V2OwnerIndex::finish_build(
             index,
@@ -221,7 +225,7 @@ where
         };
         fs::write(
             dir.join(format!("{name}.bin")),
-            bincode::serialize(&header)?,
+            [HEADER_MAGIC, &bincode::serialize(&header)?].concat(),
         )?;
     }
     Ok(pins)
@@ -240,13 +244,25 @@ impl Publication {
             "unknown layout"
         );
         let header_bytes = fs::read(dir.join(format!("{name}.bin")))?;
-        let Header { config, signed } = bincode::deserialize(&header_bytes)?;
+        ensure!(
+            header_bytes.starts_with(HEADER_MAGIC),
+            "unsupported snapshot format, rebuild for R4"
+        );
+        let Header { config, signed } = bincode::deserialize(&header_bytes[HEADER_MAGIC.len()..])?;
         pin.check(&signed)?;
         ensure!(
             signed.manifest.full_corpus
                 && signed.manifest.config_digest == sha256_bytes(&bincode::serialize(&config)?),
             "invalid publication configuration"
         );
+        let label = match config.cluster_layout {
+            Some(ClusterLayout::DocId) => "docid",
+            Some(ClusterLayout::W09) => "w09",
+            Some(ClusterLayout::Ppr { lambda, .. }) if lambda == 0. => "uniform",
+            Some(ClusterLayout::Ppr { lambda, .. }) if 0. < lambda && lambda < 1. => "ep",
+            _ => anyhow::bail!("invalid published layout"),
+        };
+        ensure!(label == name, "layout label mismatch");
         let catalog_path = dir.join("catalog.bin");
         let digest = file_digest(&catalog_path)?;
         ensure!(

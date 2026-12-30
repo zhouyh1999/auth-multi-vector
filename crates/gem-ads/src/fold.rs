@@ -2,7 +2,7 @@
 //! disjoint-charge dual lower bound), and folded MHT emitter/reader primitives.
 
 use crate::error::AdsResult;
-use crate::hash::{Hash, NIL, get_hash, hash_node, put_hash};
+use crate::hash::{Hash, NIL, get_hash, hash_tree_node, put_hash};
 use crate::mht::CompactMht;
 
 #[derive(Clone, Copy, Debug)]
@@ -647,7 +647,7 @@ where
     let half = span >> 1;
     let lh = recompute_all_known(m, w, k << 1, lo, half, known_leaf_and_mark);
     let rh = recompute_all_known(m, w, (k << 1) | 1, lo + half, half, known_leaf_and_mark);
-    hash_node(k as u32, &lh, &rh)
+    hash_tree_node(false, k as u32, &lh, &rh)
 }
 
 pub fn read_fold_tree<F>(
@@ -685,7 +685,7 @@ where
         let half = span >> 1;
         let lh = rec_known(m, w, k << 1, lo, half, buf, pos, leaf_fn)?;
         let rh = rec_known(m, w, (k << 1) | 1, lo + half, half, buf, pos, leaf_fn)?;
-        Ok(hash_node(k as u32, &lh, &rh))
+        Ok(hash_tree_node(false, k as u32, &lh, &rh))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -727,7 +727,7 @@ where
             pos,
             leaf_fn,
         )?;
-        Ok(hash_node(k as u32, &lh, &rh))
+        Ok(hash_tree_node(false, k as u32, &lh, &rh))
     }
 
     if m == 0 {

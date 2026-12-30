@@ -1,0 +1,24 @@
+{
+  "accepted": 192,
+  "rejected": {
+    "missing": "incomplete visit pairs",
+    "duplicate": "duplicate trial",
+    "failed": "failed request at row 1: None",
+    "uniform.build.cluster_layout.Ppr.alpha": "different PPR parameters",
+    "uniform.build.cluster_layout.Ppr.tolerance": "different PPR parameters",
+    "uniform.build.cluster_layout.Ppr.max_iterations": "different PPR parameters",
+    "uniform.build.cluster_layout.Ppr.lambda": "layout disagrees with lambda",
+    "ep.build.cluster_layout.Ppr.lambda": "layout disagrees with lambda",
+    "docid.build.cluster_layout": "layout label mismatch",
+    "w09.build.cluster_layout": "layout label mismatch",
+    "ep.build.cluster_layout": "wrong PPR layout label",
+    "uniform.build.cut_policy": "different data, resources or trial plans",
+    "ep.pin": "mixed snapshots or build settings",
+    "uniform.protocol_version": "expected R4 protocol",
+    "ep.threads": "different data, resources or trial plans",
+    "uniform.params.ef_search": "query 100 changed across trials",
+    "ep.result.graph.proj.known_credit": "fold credits at row 49",
+    "ep.result.joint_block.total_wire_bytes": "segment lengths at row 49",
+    "ep.result.document_block.total_wire_bytes": "segment lengths at row 49"
+  }
+}

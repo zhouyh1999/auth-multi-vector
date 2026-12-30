@@ -9,7 +9,7 @@ use gem_quantized_maxsim::QuantizedSpec;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub const V2_PROTOCOL_VERSION: u16 = 3; // ordered postings and request-bound Block statements
+pub const V2_PROTOCOL_VERSION: u16 = 4; // cluster headers, distinct tree domains, explicit metric profile
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct V2Manifest {
@@ -68,7 +68,7 @@ impl V2Manifest {
     /// Both proof stages bind the same snapshot and the entire client's request.
     pub fn request_digest(&self, q: &gem_core::QueryV3) -> Result<Hash> {
         let mut h = Sha256::new();
-        h.update(b"gem.v2.request.v3");
+        h.update(b"gem.v2.request.v4");
         h.update(self.signing_digest()?);
         h.update(bincode::serialize(q)?);
         Ok(h.finalize().into())
@@ -77,7 +77,7 @@ impl V2Manifest {
     pub fn signing_digest(&self) -> Result<Hash> {
         let bytes = bincode::serialize(self).context("serialize V2Manifest")?;
         let mut h = Sha256::new();
-        h.update(b"gem.v2.manifest.v3");
+        h.update(b"gem.v2.manifest.v4");
         h.update((bytes.len() as u32).to_le_bytes());
         h.update(&bytes);
         Ok(h.finalize().into())

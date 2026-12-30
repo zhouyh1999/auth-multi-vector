@@ -549,6 +549,7 @@ dependencies = [
 name = "gem-quantized-maxsim"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "curve25519-dalek",
  "gem-core",
  "gem-matrix-proof",

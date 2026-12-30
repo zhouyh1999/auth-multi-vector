@@ -1,0 +1,128 @@
+Rust 1.91.1 release / R4 / 2026-12-30 / 88 passed / 0 failed / 0 ignored
+
+gem_ads / Running unittests src\lib.rs
+test tests::all_eight_schemes_handle_empty_selected_clusters_and_bridge_reached_nodes ... ok
+test tests::all_eight_ads_schemes_roundtrip_with_real_gem_replay_and_tamper_rejection ... ok
+test tests::cluster_layout_is_deterministic_and_covers_each_reachable_member_only ... ok
+test tests::exact_cut_matches_enumeration_and_lexicographic_ties ... ok
+test tests::independent_slots_preserve_duplicate_directed_rows_and_reject_bad_wire ... ok
+test tests::r4_headers_bind_each_entry_even_when_leaf_order_is_unchanged ... ok
+test tests::reachable_only_rule_excludes_unreachable_and_enforces_zero_fallback_roots ... ok
+test tests::top_and_local_tree_domains_are_distinct_in_parallel_and_serial_builds ... ok
+test tests::w09_weights_and_recursive_bisection_improve_cut_and_preserve_directed_adj ... ok
+test tests::exhaustive_meta_bit_flips_and_large_non_power_of_two_mht_parity ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+gem_core / Running unittests src\lib.rs
+test compact::tests::checked_dot_accepts_cancellation_and_rejects_actual_overflow ... ok
+test compact::tests::floor_sign_zero_endpoints_and_rejection ... ok
+test fixed::tests::rounding_sign_and_limits ... ok
+test hash::tests::domain_and_length_are_bound ... ok
+test hash::tests::plain_sha256_matches_standard_vector_and_is_not_a_protocol_digest ... ok
+test numeric::tests::maxsim_uses_every_document_token ... ok
+test numeric::tests::scalar_dot_rejects_invalid_inputs ... ok
+test numeric::tests::zero_dimension_maxsim_is_rejected_without_panic ... ok
+test v3::tests::v3_profile_rejects_cross_family_and_invalid_wave ... ok
+test v3::tests::v3r1_profiles_cannot_claim_the_fixed_cache_and_search_semantics ... ok
+test v3::tests::v3r2_profiles_and_individual_old_semantics_are_rejected ... ok
+test v3::tests::zero_dimension_query_and_raw_rows_are_rejected ... ok
+test wire::tests::v3_frame_roundtrips_and_rejects_noncanonical_lengths ... ok
+test npy::tests::parses_npy_format_1_f32_and_rejects_tail ... ok
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+gem_matrix_proof / Running unittests src\lib.rs
+test parallel_tests::concurrent_cold_generator_requests_share_a_completed_basis ... ok
+test parallel_tests::only_pinned_reference_and_execution_source_hashes_are_supported ... ok
+test parallel_tests::parallel_freivalds_checks_every_query_row_in_both_domains ... ok
+test parallel_tests::prepared_witness_binds_dimension_commitment_and_queries ... ok
+test parallel_tests::g_only_generators_match_original_chain_and_shared_inputs ... ok
+test tests::cached_generator_encoding_preserves_original_spring_bytes ... ok
+test tests::cancellation_using_old_column_challenge_is_rejected ... ok
+test tests::dimension_formula ... ok
+test tests::negative_and_zero_witness ... ok
+test tests::numeric_profile_bound_and_old_adapter_equivalence ... ok
+test tests::scalar_projection_and_strict_parser ... ok
+test parallel_tests::seeded_serial_and_parallel_arguments_are_identical ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 136.58s
+
+fold_pair_checkpoint / Running unittests src\bin\fold_pair_checkpoint.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+folding_checkpoint / Running unittests src\bin\folding_checkpoint.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+msm_precompute_checkpoint / Running unittests src\bin\msm_precompute_checkpoint.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+projection_checkpoint / Running unittests src\bin\projection_checkpoint.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+gem_quantized_maxsim / Running unittests src\lib.rs
+test tests::adaptive_selector_matches_audited_operating_regimes_and_rejects_unsafe_tq4 ... ok
+test tests::avx2_kernels_and_fwht_orthogonality_are_exact ... ok
+test tests::mars_progressive_joint_single_ipa_roundtrip_and_dual_binding ... ok
+test tests::tq4_zero_expansion_online_nibble_lut_folding_equals_preexpanded_i16 ... ok
+test tests::twelve_negative_cryptographic_tampering_attacks_all_rejected ... ok
+test tests::all_seven_carriers_raw_block_bit_exact_and_dual_binding_identical ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+gem_v2_e2e / Running unittests src\lib.rs
+test tests::e2e_tamper_rejection_across_every_vo_layer ... ok
+test tests::sample_dataset_e2e_all_quantized_carriers_adaptive_and_mars_joint ... ok
+test tests::sample_dataset_e2e_matches_expected_ranking_across_all_8_ads_schemes_and_warm_cache ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.97s
+
+gem_integrated / Running unittests src\bin\gem-integrated\main.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+integrated / Running tests\integrated.rs
+test empty_cluster_has_canonical_empty_document_block ... ok
+test all_negative_scores_ignore_padding_and_tie_break_by_original_id ... ok
+test global_swaps_never_change_search_or_proof_order ... ok
+test reject_snapshot_request_mode_and_material_substitution ... ok
+test publication_is_reusable_for_unseen_queries_and_detects_corruption ... ok
+test transitions_dangling_edges_and_parameter_checks ... ok
+test theory_stationary_cuts_and_end_to_end ... ok
+test validate_every_selected_cluster_before_merging_shared_ep ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+runner / Running tests\runner.rs
+test offline_and_legacy_frames_original_ids_and_paired_reports ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s
+
+gem_search / Running unittests src\lib.rs
+test qemd::tests::known_uniform_optimum ... ok
+test qemd::tests::exact_solver_matches_pinned_lemon_fixture ... ok
+test qemd::tests::rust_cost_radix_order_matches_total_cmp_and_cell_id ... ok
+test v3::audit_tests::index_validation_rejects_malformed_components_and_fixed_entries ... ok
+test v3::audit_tests::resume_rejects_out_of_range_cluster_and_wrong_inserted_prefix ... ok
+test v3::compact::fixed::tests::negative_maxsim_and_integer_ties ... ok
+test v3::compact::fixed::tests::serial_document_tables_preserve_values_order_and_rejection ... ok
+test v3::compact::fixed::tests::streaming_scores_preserve_negative_values_duplicates_and_bounds ... ok
+test v3::execution::metric_order_tests::signed_zero_total_order_does_not_change_admission_or_stop ... ok
+test v3::fixed::tests::negative_maxsim_and_integer_ties ... ok
+test v3::fixed::tests::serial_document_tables_preserve_values_order_and_rejection ... ok
+test v3::fixed::tests::streaming_scores_preserve_negative_values_duplicates_and_bounds ... ok
+test v3::tests::disabled_default_retains_callable_canonical_shortcut_injector ... ok
+test v3::tests::disconnected_index_is_usable_and_reachability_remains_diagnostic ... ok
+test qemd::tests::thread_local_workspace_supports_parallel_calls ... ok
+test v3::tests::empty_selected_bucket_returns_an_empty_native_result ... ok
+test v3::tests::equal_qch_distance_keeps_score_only_admission_without_early_stop ... ok
+test v3::tests::native_trace_and_score_bits_are_thread_invariant ... ok
+test v3::tests::existing_owner_union_uses_one_non_composable_repo_heuristic ... ok
+test v3::tests::owner_old_new_union_over_24_is_pruned_and_stale_reciprocal_survives ... ok
+test v3::tests::reachability_safe_repair_can_evict_shared_but_redundant_edge ... ok
+test v3::tests::qemd_cache_direction_is_identical_cold_warm_parallel_and_after_clear ... ok
+test v3::tests::reachability_safe_repair_evicts_only_nonmembership_edge ... ok
+test v3::tests::repo_faithful_repair_records_full_capacity_and_leaves_component_unbridged ... ok
+test v3::tests::repo_membership_is_fixed_top20_with_canonical_ties_and_postings ... ok
+test v3::tests::repo_qch_initial_lower_bound_covers_all_entries_above_ef ... ok
+test v3::tests::repo_qch_round_robin_and_fp32_rerank_use_distance_direction ... ok
+test v3::tests::recipient_49th_intent_runs_m0_48_repo_heuristic ... ok
+test v3::tests::safe_repair_preserves_other_cluster_and_rejects_only_essential_edges ... ok
+test v3::tests::superseded_v3_index_and_checkpoint_decode_but_fail_semantic_validation ... ok
+test v3::tests::rust_matches_independent_corrected_cpp_differential_fixture ... ok
+test v3::tests::v3_serialization_is_cross_family_rejected ... ok
+test v3::tests::wave_size_one_graph_state_matches_sequential_oracle ... ok
+test v3::tests::wavefront_repetition_threads_and_cross_thread_resume_are_identical ... ok
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

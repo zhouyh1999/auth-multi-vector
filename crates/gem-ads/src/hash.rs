@@ -38,6 +38,33 @@ pub fn hash_node(tag: u32, left: &Hash, right: &Hash) -> Hash {
     sha256_bytes(&buf)
 }
 
+/// R4 tree domains are independent of leaf tags and heap positions.
+#[inline]
+pub(crate) fn hash_tree_node(top: bool, position: u32, left: &Hash, right: &Hash) -> Hash {
+    let mut h = Sha256::new();
+    h.update(if top {
+        b"gem.r4.top!!"
+    } else {
+        b"gem.r4.local"
+    });
+    h.update(position.to_le_bytes());
+    h.update(left);
+    h.update(right);
+    h.finalize().into()
+}
+
+/// Eq. (15). A real empty cluster has a header. Padding has no header.
+pub fn hash_cluster_header(cid: u32, entry: Option<u32>, post: &Hash, root: &Hash) -> Hash {
+    let mut h = Sha256::new();
+    h.update(b"gem.r4.cluster");
+    h.update(cid.to_le_bytes());
+    h.update([u8::from(entry.is_some())]);
+    h.update(entry.unwrap_or(u32::MAX).to_le_bytes());
+    h.update(post);
+    h.update(root);
+    h.finalize().into()
+}
+
 #[inline(always)]
 pub fn hash_posting(cid: u32, docs: &[u32], scratch: &mut Vec<u8>) -> Hash {
     scratch.clear();
@@ -127,11 +154,12 @@ pub fn hash_proj_b(
         }
     }
     scratch.clear();
-    scratch.extend_from_slice(b"gem.v2.proj.v1");
+    scratch.extend_from_slice(b"gem.r4.group");
     scratch.extend_from_slice(&cid.to_le_bytes());
     scratch.extend_from_slice(&u.to_le_bytes());
     scratch.extend_from_slice(&(qbuf.len() as u32).to_le_bytes());
     for &v in qbuf.iter() {
+        scratch.extend_from_slice(&v.to_le_bytes());
         scratch.extend_from_slice(&s_h[v as usize]);
     }
     sha256_bytes(scratch)

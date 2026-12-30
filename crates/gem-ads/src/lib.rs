@@ -16,7 +16,10 @@ pub mod error;
 pub mod fold;
 pub mod hash;
 pub mod layout;
-pub use layout::{ClusterLayout, ClusterModel, build_layout, inspect_cluster};
+pub use layout::{
+    ClusterLayout, ClusterModel, CutPolicy, build_layout, build_layout_with_policy,
+    inspect_cluster, inspect_cluster_with_policy,
+};
 pub mod mest;
 pub mod mht;
 pub mod partition;

@@ -1,6 +1,6 @@
 # GEM 认证集成版使用与验收
 
-2026-12-29　工作树 `auth-gem-v2`　基线 `feat/v2-unified-e2e@18fddf1`
+2026-12-30　工作树 `auth-gem-v2`　R4 基于已发布的 R3 `b960d46`。详见 [R4 正确性审查与回归](GEM认证R4正确性审查与回归.md)。
 
 本版落实[代码实现任务书](GEM认证代码实现任务书.md)，对应工作区的[最终理论稿](../../GEM_多向量检索认证最终方案_纯理论版.md)和[原核查报告](../../outputs/GEM_认证实现核查_20261228/实现核查与系统测试建议.md)。正式命令为 **`gem-integrated`**。原有八种 ADS 和多种载体仍可供基线研究使用。本文中的通过结论仅限所列测试。
 
@@ -11,7 +11,7 @@
 ~~~powershell
 cargo +1.91.1 run --release --offline --locked -p gem-v2-e2e --bin gem-integrated -- publish docs/plans/publish.json
 cargo +1.91.1 run --release --offline --locked -p gem-v2-e2e --bin gem-integrated -- run docs/plans/run.json
-python tools/summarize_integrated.py target/gem-integrated-r3-results.jsonl target/gem-integrated-r3-summary.json
+python tools/summarize_integrated.py target/gem-integrated-r4-results.jsonl target/gem-integrated-r4-summary.json
 ~~~
 
 [发布计划](plans/publish.json) 的 controls 为 true，故一次准备四组布局。[运行计划](plans/run.json) 对随包索引的唯一请求做两次重复，首访、缓存分开，共 16 次。原始有序 Top-3 应为 1、2、0。前两篇精排同分，按原文档号排序。汇总脚本仅依赖 Python 标准库。
@@ -57,12 +57,12 @@ python tools/summarize_integrated.py target/gem-synthetic/requests.jsonl target/
 
 离线使用可达文档去重细码统计 df。每条本簇真实方向的权重是 ε 加 IDF-Jaccard，ε 为 max(0.001,1/max(1,K+))。归一化得到 P，悬挂行保持零。r 是均匀背景与本簇 EP 点质量的混合。每轮用 (α+(1−α)π(Z))r+(1−α)πP 更新。默认相邻两轮 L1 差不超过 1e−13，最多 4096 轮，失败显式报错。入口偏置用 λ，均匀重启取 λ=0。发布计划中的 α=1/3、λ=1/2 取自算例，尚未用真实数据调参。
 
-每簇仅求一次 π。将 πᵤPᵤᵥ 与反向通量相加，无重启边。每刀使用全簇冻结权重的诱导子图，真实叶左对齐。例如 6 叶首刀为 4+2。空簇沿用 NIL，单叶和无边子图按确定顺序直接落位。10 个及以下真实成员枚举容量可行割，按 ID 消解等权。更大子块对比 ID 顺序切分和逐点最小增量扩展小侧的确定性结果，选较小割，不保证全局最优。W09 对照在同一切分器上使用未归一化的双向语义权之和。无外部 METIS 依赖，未要求复刻历史切分器的每一棵树。
+每簇仅求一次 π。将 πᵤPᵤᵥ 与反向通量相加，无重启边。每刀使用全簇冻结权重的诱导子图，真实叶左对齐。例如 6 叶首刀为 4+2。空簇保留簇头，局部空树取 NIL。单叶和无边子图直接按 ID 落位。默认 Exact 采用分支定界，按固定容量求每刀最小割权，等权按 ID 字典序消解。若显式选择 Hybrid，仅在超过 32 个真实成员时采用带等容量交换的近似解。W09 对照在同一切分器上使用未归一化的双向语义权之和。无外部 METIS 依赖，未要求复刻历史切分器的每一棵树。
 
 ### 3.2　证明及接受条件
 
-- 线协议升级至 **3**。项目名和 Rust 类型仍保留 v2。旧序列化清单、VO 与新版不兼容，旧实验数据留作历史对照。
-- 整体入口数组的摘要和图根共同签在同一清单中。首访内联入口及整本块承诺，缓存初始化单独核验两者。与理论稿簇头内联 EP 的表示有字节差异。
+- 线协议升级至 **4**。项目名和 Rust 类型仍保留 v2。旧序列化清单、VO 与新版不兼容，旧实验数据留作历史对照。
+- 整体入口数组的摘要和图根共同签在同一清单中。首访内联入口及整本块承诺，缓存初始化单独核验两者。簇头同时绑定簇号、入口、完整有序列表摘要和簇内根。顶层与簇内节点的哈希域分离。客户端在共享入口归并前逐簇检查成员资格。
 - 请求绑定包含清单摘要、query_id、维度、token 数、原始查询坐标和 k、rerank_k、cluster_top_t、ef_search。联合码本和非空精排 Block 都使用这一上下文。精排自身还绑定候选原始 ID、长度、承诺和表。不得仅拿 VO 中自报的公钥或版本作为信任依据。
 - 图层以 S、W、R 做覆盖，精排发送顺序和验证期望顺序取 trace.candidates。原始 FP16 展开及查询坐标按 floor(32767x) 定点化。正式路径检查范围与 i32 内积。每个真实查询行取带符号最大值，用 i64 求和，以原文档号消解并列，最终展示再缩放。空候选不附精排投影，结果必须为空。
 - 客户端先验签、验入口和码本，暂用已解析图材料重放，按重放候选核对精排并恢复摘要，再完成图根与覆盖检查。仅全部通过后交付结果。重放覆盖指定 GEM 过程，不提供全库精确 Top-k 保证。
@@ -80,6 +80,7 @@ python tools/summarize_integrated.py target/gem-synthetic/requests.jsonl target/
 | threads | 真实 Rayon 工作线程数，必须大于零 |
 | build.codebook_height、build.document_height | 联合码本块高和候选文档块高分别指定，默认均为 8。要求维度和高度满足当前投影内核二次幂约束 |
 | build.alpha、build.lambda | 正式 EP 重启两个参数均在开区间 (0,1) 内。只在 uniform 对照将 λ 置零 |
+| build.cut_policy | 默认 Exact。最坏时间为指数级。Hybrid 供显式选择的大块近似实验使用。构建配置受签名约束，混用两种策略的配对报告会被拒绝 |
 | build.batch_size、build.controls | 每批提交的真实文档数，默认 256。controls 默认为 false，只发布 ep。置 true 增加 docid、w09、uniform |
 
 快照包含以下文件。签名私钥不进入快照。
@@ -100,13 +101,21 @@ python tools/summarize_integrated.py target/gem-synthetic/requests.jsonl target/
 
 ### 5.1　逐请求口径
 
-`result.trace_orig` 和 `ranked_integer_orig` 使用原文档 ID。`top_k` 每项依次为逻辑号、原文档号、缩放后分数。每一请求都做真实序列化和反序列化。完整 wire_bytes 五段相加等于 vo_bytes。graph.total_bytes 是内部 ADS 负载，外层 Vec 的长度前缀计在 wire_bytes.graph。首访材料和缓存材料分开，bootstrap_bytes 为单独初始化包的大小，不能再次叠加进内联首访。
+`result.trace_orig` 和 `ranked_integer_orig` 使用原文档 ID。`top_k` 每项依次为逻辑号、原文档号、缩放后分数。每一请求都做真实序列化和反序列化。完整 wire_bytes 五段相加等于 vo_bytes。码本和精排各自的 total_wire_bytes 都包含枚举标签和序列化框架，material_bytes 单列主体材料。graph.total_bytes 是内部 ADS 负载，外层 Vec 的长度前缀计在 wire_bytes.graph。首访材料和缓存材料分开，bootstrap_bytes 为单独初始化包的大小，不能再次叠加进内联首访。
 
-Proj-Fold 的实际 H 同时核对两种计数。第一种加总顶层、兄弟、空闲根、邻居组和自身尾摘要。第二种取顶层加隐藏根加分层收费分叉。unfolded_h 固定当前选证的开叶，关闭兄弟折叠计算，fold_credit 是它与实发 H 之差。fixed_cover_h 独立使用与叶槽无关的覆盖规则，优先 W 的可用副本或组，再按簇号和逻辑文档号选取。它对相同逻辑开叶重计 H，记录逐查询开叶身份摘要，没有重复发送另一份 VO。
+Proj-Fold 的实际 H 同时核对两种计数。第一种加总顶层、兄弟、空闲根、邻居组和自身尾摘要。第二种取顶层加隐藏根加分层收费分叉。raw_cover 保存位图规范化前的开叶。unfolded_h 对这组开叶计算式（23）并加上实际顶层摘要。padding_credit 为纯补空兄弟的抵扣，known_credit 为已知子树带来的其余净抵扣。两者之和为 fold_credit，也等于 unfolded_h 减实发 H。fixed_cover_h 独立使用与叶槽无关的覆盖规则，优先 W 的可用副本或组，再按簇号和逻辑文档号选取。它对相同逻辑开叶重计 H，记录逐查询开叶身份摘要，没有重复发送另一份 VO。
 
 各布局实际请求都会重新选择副本。完整图摘要占 32H 字节，VO 还包括列表、细码、邻接、选择元数据、签名、完整两张表和证明。计时涵盖本地构证、候选按需加载、搜索、图验证、码本与候选认证、重放和编解码，分项嵌套。构证包括诊断计数。没有实测网络、TLS 或并发服务时延。汇总先在 query 内平均重复，再给每条 query 同一权重。分位数采用最近秩，配对差值为 ep 减去对应对照。
 
-### 5.2　本机执行记录
+### 5.2　R4 验收
+
+在仓库根目录用新的输出目录运行以下命令。脚本会重新发布合成数据、核验 192 行原始报告、测试配对拒绝条件、检查旧分块并复算 240 次请求。固定向量与复算范围见 [R4 复审](GEM认证R4正确性审查与回归.md)。无论正式组还是对照组，报告都须核对布局名和实际构建配置。EP 与均匀组必须共用 α、收敛容差和最大迭代数。
+
+~~~powershell
+python -B tools/run_r4_review.py target/r4-review --toolchain 1.91.1
+~~~
+
+### 5.3　历史记录，仅适用于 R3
 
 | 检查 | 实际结果 |
 |---|---|

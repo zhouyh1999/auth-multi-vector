@@ -17,6 +17,23 @@ use crate::protocol::{
 };
 use crate::sample::load_sample_dataset;
 
+fn check_segment_sizes(
+    vo: &crate::V2QueryVo,
+    server: &crate::V2ServerMetrics,
+    receipt: &crate::V2QueryReceipt,
+) {
+    let cb = bincode::serialize(&vo.codebook_vo).unwrap().len();
+    let doc = bincode::serialize(&vo.rerank_vo).unwrap().len();
+    for bill in [&server.codebook_bill, &receipt.codebook_bill] {
+        assert_eq!(bill.total_wire_bytes, cb);
+        assert!(bill.material_bytes <= cb);
+    }
+    for bill in [&server.rerank_bill, &receipt.rerank_bill] {
+        assert_eq!(bill.total_wire_bytes, doc);
+        assert!(bill.material_bytes <= doc);
+    }
+}
+
 fn sample_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../dataset/sample")
@@ -57,6 +74,7 @@ fn sample_dataset_e2e_matches_expected_ranking_across_all_8_ads_schemes_and_warm
         let (vo_cold, sm_cold) = V2Server::serve_query(&owner, &ds.queries[0], &qcfg_cold).unwrap();
         let receipt_cold = V2Client::verify_query(&pk, None, &ds.queries[0], &vo_cold)
             .unwrap_or_else(|e| panic!("{} cold E2E failed: {}", scheme.name(), e));
+        check_segment_sizes(&vo_cold, &sm_cold, &receipt_cold);
         let got_top3: Vec<u32> = receipt_cold.top_k.iter().map(|x| x.1).collect();
         assert_eq!(
             got_top3,
@@ -76,10 +94,11 @@ fn sample_dataset_e2e_matches_expected_ranking_across_all_8_ads_schemes_and_warm
             table_codec: TableCodec::PredictedVarint,
             inline_first_visit_material: false,
         };
-        let (vo_warm, _) = V2Server::serve_query(&owner, &ds.queries[0], &qcfg_warm).unwrap();
+        let (vo_warm, sm_warm) = V2Server::serve_query(&owner, &ds.queries[0], &qcfg_warm).unwrap();
         assert!(vo_warm.inline_entries.is_none());
         let receipt_warm = V2Client::verify_query(&pk, Some(&cache), &ds.queries[0], &vo_warm)
             .unwrap_or_else(|e| panic!("{} warm Raw E2E failed: {}", scheme.name(), e));
+        check_segment_sizes(&vo_warm, &sm_warm, &receipt_warm);
         assert_eq!(receipt_warm.top_k.len(), receipt_cold.top_k.len());
         for (a, b) in receipt_cold.top_k.iter().zip(&receipt_warm.top_k) {
             assert_eq!(a.1, b.1);
@@ -101,7 +120,7 @@ fn sample_dataset_e2e_all_quantized_carriers_adaptive_and_mars_joint() {
         let owner = V2OwnerIndex::build(&ds.index, &ds.raw_docs, &cfg, &sk).unwrap();
         let pk = owner.owner_public_key();
 
-        let (vo_blk, _) = V2Server::serve_query(
+        let (vo_blk, sm_blk) = V2Server::serve_query(
             &owner,
             &ds.queries[0],
             &V2QueryConfig {
@@ -113,8 +132,9 @@ fn sample_dataset_e2e_all_quantized_carriers_adaptive_and_mars_joint() {
         )
         .unwrap();
         let rec_blk = V2Client::verify_query(&pk, None, &ds.queries[0], &vo_blk).unwrap();
+        check_segment_sizes(&vo_blk, &sm_blk, &rec_blk);
 
-        let (vo_raw, _) = V2Server::serve_query(
+        let (vo_raw, sm_raw) = V2Server::serve_query(
             &owner,
             &ds.queries[0],
             &V2QueryConfig {
@@ -126,6 +146,7 @@ fn sample_dataset_e2e_all_quantized_carriers_adaptive_and_mars_joint() {
         )
         .unwrap();
         let rec_raw = V2Client::verify_query(&pk, None, &ds.queries[0], &vo_raw).unwrap();
+        check_segment_sizes(&vo_raw, &sm_raw, &rec_raw);
 
         assert_eq!(rec_blk.top_k.len(), rec_raw.top_k.len());
         for (a, b) in rec_blk.top_k.iter().zip(&rec_raw.top_k) {
@@ -153,7 +174,7 @@ fn sample_dataset_e2e_all_quantized_carriers_adaptive_and_mars_joint() {
     let cfg_mars = V2BuildConfig::new(AdsScheme::ProjFold, PartitionMode::default(), spec_mars);
     let owner_mars = V2OwnerIndex::build(&ds.index, &ds.raw_docs, &cfg_mars, &sk).unwrap();
     let pk_mars = owner_mars.owner_public_key();
-    let (vo_mars, _) = V2Server::serve_query(
+    let (vo_mars, sm_mars) = V2Server::serve_query(
         &owner_mars,
         &ds.queries[0],
         &V2QueryConfig {
@@ -165,6 +186,7 @@ fn sample_dataset_e2e_all_quantized_carriers_adaptive_and_mars_joint() {
     )
     .unwrap();
     let rec_mars = V2Client::verify_query(&pk_mars, None, &ds.queries[0], &vo_mars).unwrap();
+    check_segment_sizes(&vo_mars, &sm_mars, &rec_mars);
     assert_eq!(rec_mars.top_k.len(), 3);
 }
 

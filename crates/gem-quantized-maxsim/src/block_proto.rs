@@ -70,6 +70,9 @@ pub struct RerankBill {
     pub ipa_bytes: usize,
     pub raw_payload_bytes: usize,
     pub side_digest_bytes: usize,
+    /// Named materials, excluding framing and answer fields.
+    pub material_bytes: usize,
+    /// Serialized RerankVo including the enum tag and all variable-length fields.
     pub total_wire_bytes: usize,
     pub prove_ns: u64,
     pub verify_ns: u64,
@@ -144,6 +147,22 @@ pub enum RerankVo {
 }
 
 // =========================================================================
+// Borrowed equivalent of RerankVo so the three direct APIs also account
+// for the outer discriminant without copying large tables.
+#[derive(Serialize)]
+enum WireRef<'a> {
+    Raw(&'a RawRerankVo),
+    Block(&'a BlockRerankVo),
+    MarsJoint(&'a MarsJointRerankVo),
+}
+impl WireRef<'_> {
+    fn bytes(self) -> QuantResult<usize> {
+        bincode::serialized_size(&self)
+            .map(|n| n as usize)
+            .map_err(|e| QuantError::MalformedVo(e.to_string()))
+    }
+}
+
 // Exact `power_aggregation.rs` Arithmetic Kernels + Zero-Expansion TQ4 Folding
 // =========================================================================
 
@@ -402,13 +421,10 @@ pub fn compute_statement_binding(
 ) -> Hash {
     let spec_digest = spec.spec_digest();
     let mut buf = Vec::with_capacity(
-        128 + q.coords_i16.len() * 2
-            + doc_ids.len() * 8
-            + commitments.len() * 32
-            + table.len() * 4,
+        128 + q.coords_i16.len() * 2 + doc_ids.len() * 8 + commitments.len() * 32 + table.len() * 4,
     );
     if let Some(request) = q.request_digest {
-        buf.extend_from_slice(b"gem.v2.block.request.v3");
+        buf.extend_from_slice(b"gem.v2.block.request.v4");
         buf.extend_from_slice(&request);
     }
     buf.extend_from_slice(&spec_digest);
@@ -468,10 +484,10 @@ pub fn prove_raw_rerank(
     }
 
     let side_digest_bytes = docs.len() * 32;
-    let header_bytes = docs.len() * 14;
+    let vo = RawRerankVo { docs };
     let bill = RerankBill {
         mode_name: "Raw".into(),
-        n_docs: docs.len(),
+        n_docs: vo.docs.len(),
         total_tokens,
         n_blocks: 0,
         refined_docs: 0,
@@ -481,11 +497,12 @@ pub fn prove_raw_rerank(
         ipa_bytes: 0,
         raw_payload_bytes,
         side_digest_bytes,
-        total_wire_bytes: raw_payload_bytes + side_digest_bytes + header_bytes,
+        material_bytes: raw_payload_bytes + side_digest_bytes,
+        total_wire_bytes: WireRef::Raw(&vo).bytes()?,
         prove_ns: t0.elapsed().as_nanos() as u64,
         verify_ns: 0,
     };
-    Ok((RawRerankVo { docs }, bill))
+    Ok((vo, bill))
 }
 
 pub fn verify_raw_rerank(
@@ -511,6 +528,7 @@ pub fn verify_raw_rerank(
             rerank_digests: BTreeMap::new(),
             bill: RerankBill {
                 mode_name: "Raw".into(),
+                total_wire_bytes: WireRef::Raw(vo).bytes()?,
                 verify_ns: t0.elapsed().as_nanos() as u64,
                 ..RerankBill::default()
             },
@@ -548,7 +566,13 @@ pub fn verify_raw_rerank(
         .par_iter()
         .map(|d| {
             let rh = hash_raw_payload(d.orig_doc_id, d.token_count, &d.raw_payload);
-            let du = compute_dual_rerank_digest(d.orig_doc_id, d.token_count, rh, d.block_side_hash);
+            let du = compute_dual_rerank_digest(
+                spec,
+                d.orig_doc_id,
+                d.token_count,
+                rh,
+                d.block_side_hash,
+            );
             (d.new_doc_id, du)
         })
         .collect();
@@ -558,7 +582,6 @@ pub fn verify_raw_rerank(
     let top = ranked.iter().take(top_k).copied().collect();
 
     let side_digest_bytes = vo.docs.len() * 32;
-    let header_bytes = vo.docs.len() * 14;
     let bill = RerankBill {
         mode_name: "Raw".into(),
         n_docs: vo.docs.len(),
@@ -571,7 +594,8 @@ pub fn verify_raw_rerank(
         ipa_bytes: 0,
         raw_payload_bytes,
         side_digest_bytes,
-        total_wire_bytes: raw_payload_bytes + side_digest_bytes + header_bytes,
+        material_bytes: raw_payload_bytes + side_digest_bytes,
+        total_wire_bytes: WireRef::Raw(vo).bytes()?,
         prove_ns: 0,
         verify_ns: t0.elapsed().as_nanos() as u64,
     };
@@ -627,6 +651,7 @@ pub fn prove_block_rerank(
         };
         let bill = RerankBill {
             mode_name: "Block".into(),
+            total_wire_bytes: WireRef::Block(&vo).bytes()?,
             prove_ns: t0.elapsed().as_nanos() as u64,
             ..RerankBill::default()
         };
@@ -709,8 +734,7 @@ pub fn prove_block_rerank(
     let table_bytes = encoded_table.len();
     let commitments_bytes = all_commits.len() * 32;
     let ipa_bytes = proj.projection.len() * 32 + proj.argument.len();
-    let side_digest_bytes = openings.len() * (if spec.mars_enabled { 64 } else { 32 });
-    let header_bytes = openings.len() * 10;
+    let side_digest_bytes = openings.len() * 64;
 
     let vo = BlockRerankVo {
         claimed_top_k: q0_answer(q, &openings, &table),
@@ -731,12 +755,12 @@ pub fn prove_block_rerank(
         ipa_bytes,
         raw_payload_bytes: 0,
         side_digest_bytes,
-        total_wire_bytes: table_bytes
+        material_bytes: table_bytes
             + meta_bytes
             + commitments_bytes
             + ipa_bytes
-            + side_digest_bytes
-            + header_bytes,
+            + side_digest_bytes,
+        total_wire_bytes: WireRef::Block(&vo).bytes()?,
         prove_ns: t0.elapsed().as_nanos() as u64,
         verify_ns: 0,
     };
@@ -774,6 +798,7 @@ pub fn verify_block_rerank(
             rerank_digests: BTreeMap::new(),
             bill: RerankBill {
                 mode_name: "Block".into(),
+                total_wire_bytes: WireRef::Block(vo).bytes()?,
                 verify_ns: t0.elapsed().as_nanos() as u64,
                 ..RerankBill::default()
             },
@@ -861,6 +886,7 @@ pub fn verify_block_rerank(
             let m2h = hash_u32_meta(b"gem.v2.rerank.m2.v1", &doc.meta2_bits);
             let bsh = hash_block_side(bch, doc.low_side_hash, m1h, m2h);
             let du = compute_dual_rerank_digest(
+                spec,
                 doc.orig_doc_id,
                 doc.token_count,
                 doc.raw_payload_hash,
@@ -919,8 +945,7 @@ pub fn verify_block_rerank(
     let meta_bytes = (all_meta1.len() + all_meta2.len()) * 4;
     let commitments_bytes = all_commits.len() * 32;
     let ipa_bytes = proj.projection.len() * 32 + proj.argument.len();
-    let side_digest_bytes = vo.docs.len() * (if spec.mars_enabled { 64 } else { 32 });
-    let header_bytes = vo.docs.len() * 10;
+    let side_digest_bytes = vo.docs.len() * 64;
 
     let bill = RerankBill {
         mode_name: "Block".into(),
@@ -934,12 +959,12 @@ pub fn verify_block_rerank(
         ipa_bytes,
         raw_payload_bytes: 0,
         side_digest_bytes,
-        total_wire_bytes: table_bytes
+        material_bytes: table_bytes
             + meta_bytes
             + commitments_bytes
             + ipa_bytes
-            + side_digest_bytes
-            + header_bytes,
+            + side_digest_bytes,
+        total_wire_bytes: WireRef::Block(vo).bytes()?,
         prove_ns: 0,
         verify_ns: t0.elapsed().as_nanos() as u64,
     };
@@ -1139,17 +1164,20 @@ pub fn prove_mars_joint_rerank(
     let d = spec.d;
 
     if candidates.is_empty() {
+        let vo = MarsJointRerankVo {
+            codec,
+            docs: Vec::new(),
+            refined: Vec::new(),
+            encoded_high_table: Vec::new(),
+            encoded_low_table: Vec::new(),
+            joint_projection: None,
+        };
+        let total_wire_bytes = WireRef::MarsJoint(&vo).bytes()?;
         return Ok((
-            MarsJointRerankVo {
-                codec,
-                docs: Vec::new(),
-                refined: Vec::new(),
-                encoded_high_table: Vec::new(),
-                encoded_low_table: Vec::new(),
-                joint_projection: None,
-            },
+            vo,
             RerankBill {
                 mode_name: "MarsJoint".into(),
+                total_wire_bytes,
                 prove_ns: t0.elapsed().as_nanos() as u64,
                 ..RerankBill::default()
             },
@@ -1356,8 +1384,7 @@ pub fn prove_mars_joint_rerank(
     let table_bytes = encoded_high_table.len() + encoded_low_table.len();
     let commitments_bytes = joint_commits.len() * 32;
     let ipa_bytes = proj.projection.len() * 32 + proj.argument.len();
-    let side_digest_bytes = openings.len() * 32 + (openings.len() - refined_openings.len()) * 32;
-    let header_bytes = openings.len() * 10 + refined_openings.len() * 4;
+    let side_digest_bytes = openings.len() * 64;
 
     let vo = MarsJointRerankVo {
         codec,
@@ -1379,12 +1406,12 @@ pub fn prove_mars_joint_rerank(
         ipa_bytes,
         raw_payload_bytes: 0,
         side_digest_bytes,
-        total_wire_bytes: table_bytes
+        material_bytes: table_bytes
             + meta_bytes
             + commitments_bytes
             + ipa_bytes
-            + side_digest_bytes
-            + header_bytes,
+            + side_digest_bytes,
+        total_wire_bytes: WireRef::MarsJoint(&vo).bytes()?,
         prove_ns: t0.elapsed().as_nanos() as u64,
         verify_ns: 0,
     };
@@ -1420,6 +1447,7 @@ pub fn verify_mars_joint_rerank(
             rerank_digests: BTreeMap::new(),
             bill: RerankBill {
                 mode_name: "MarsJoint".into(),
+                total_wire_bytes: WireRef::MarsJoint(vo).bytes()?,
                 verify_ns: t0.elapsed().as_nanos() as u64,
                 ..RerankBill::default()
             },
@@ -1585,6 +1613,7 @@ pub fn verify_mars_joint_rerank(
                 .unwrap_or(doc.low_side_hash);
             let bsh = hash_block_side(bch, lsh, m1h, m2h);
             let du = compute_dual_rerank_digest(
+                spec,
                 doc.orig_doc_id,
                 doc.token_count,
                 doc.raw_payload_hash,
@@ -1656,8 +1685,7 @@ pub fn verify_mars_joint_rerank(
     let meta_bytes = (f5_all.len() + err5_all.len()) * 4 + ref_meta_bytes;
     let commitments_bytes = joint_commits.len() * 32;
     let ipa_bytes = proj.projection.len() * 32 + proj.argument.len();
-    let side_digest_bytes = vo.docs.len() * 32 + (vo.docs.len() - vo.refined.len()) * 32;
-    let header_bytes = vo.docs.len() * 10 + vo.refined.len() * 4;
+    let side_digest_bytes = vo.docs.len() * 64;
 
     let bill = RerankBill {
         mode_name: "MarsJoint".into(),
@@ -1671,12 +1699,12 @@ pub fn verify_mars_joint_rerank(
         ipa_bytes,
         raw_payload_bytes: 0,
         side_digest_bytes,
-        total_wire_bytes: table_bytes
+        material_bytes: table_bytes
             + meta_bytes
             + commitments_bytes
             + ipa_bytes
-            + side_digest_bytes
-            + header_bytes,
+            + side_digest_bytes,
+        total_wire_bytes: WireRef::MarsJoint(vo).bytes()?,
         prove_ns: 0,
         verify_ns: t0.elapsed().as_nanos() as u64,
     };

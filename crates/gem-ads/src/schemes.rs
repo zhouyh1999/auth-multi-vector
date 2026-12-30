@@ -23,8 +23,8 @@ use crate::hash::{
     BitReader, BitWriter, Hash, NIL, TAG_CAM_MEST_ROOT, TAG_CLUSTER_ROOT, TAG_DUAL_LEAF,
     TAG_DUAL_TAIL, TAG_GLOBAL_ROOT, TAG_GLOBAL_SPLIT_JOIN, TAG_MEST_FLAT_JOIN, TAG_MEST_FLAT_TAIL,
     TAG_MEST_LEAF, TAG_PROJ_LEAF, TAG_PROJ_TAIL, TAG_SELF_TAIL, TAG_SPLIT_JOIN, get_hash,
-    get_varint, hash_dual_nleaf, hash_flat_nbrs, hash_node, hash_proj_b, hash_proj_direct_tail,
-    leaf_mest_flat, put_hash, put_varint, sha256_bytes,
+    get_varint, hash_cluster_header, hash_dual_nleaf, hash_flat_nbrs, hash_node, hash_proj_b,
+    hash_proj_direct_tail, leaf_mest_flat, put_hash, put_varint, sha256_bytes,
 };
 use crate::mest::{PtrTree, VirtualEpStats, compute_directed_affinity_weights, verify_ptr_mest};
 use crate::mht::CompactMht;
@@ -124,6 +124,17 @@ enum AdsIndexInner {
 
 impl AdsIndex {
     pub fn build(scheme: AdsScheme, graph: &RelabeledGraph) -> AdsResult<Self> {
+        if matches!(scheme, AdsScheme::ProjFold | AdsScheme::ProjDirectFold)
+            && (graph.cluster_entries.len() != graph.postings.len()
+                || graph.cluster_entries.iter().zip(&graph.postings).any(
+                    |(entry, pl)| match entry {
+                        Some(u) => !pl.contains(u),
+                        None => !pl.is_empty(),
+                    },
+                ))
+        {
+            return Err(AdsError::InvalidInput("entry and posting disagree".into()));
+        }
         let t0 = Instant::now();
         let (root, inner, est_bytes, mest_n_roots, mest_fb, vep_stats) = match scheme {
             AdsScheme::ProjFold => {
@@ -271,7 +282,7 @@ impl AdsIndex {
 pub fn verify_ads_proof(
     scheme: AdsScheme,
     n_reach: usize,
-    nc: usize,
+    entries: &[Option<u32>],
     trusted_root: Hash,
     selected_clusters: &[u32],
     parsed: ParsedAdsPayload,
@@ -281,7 +292,10 @@ pub fn verify_ads_proof(
     vo: &[u8],
 ) -> AdsResult<(VerifiedGraphView, AdsBill)> {
     let t_start = Instant::now();
-    if parsed.selected_clusters.as_slice() != selected_clusters {
+    let nc = entries.len();
+    if parsed.selected_clusters.as_slice() != selected_clusters
+        || selected_clusters.iter().any(|&c| c as usize >= nc)
+    {
         return Err(AdsError::VerificationFailed(
             "selected_clusters mismatch between parsed payload and verifier".into(),
         ));
@@ -294,7 +308,7 @@ pub fn verify_ads_proof(
         AdsScheme::ProjFold => verify_proj(
             false,
             n_reach,
-            nc,
+            entries,
             selected_clusters,
             &parsed,
             &combined_r,
@@ -304,7 +318,7 @@ pub fn verify_ads_proof(
         AdsScheme::ProjDirectFold => verify_proj(
             true,
             n_reach,
-            nc,
+            entries,
             selected_clusters,
             &parsed,
             &combined_r,
@@ -390,7 +404,7 @@ pub fn verify_ads_proof(
 pub fn verify_ads_vo(
     scheme: AdsScheme,
     n_reach: usize,
-    nc: usize,
+    entries: &[Option<u32>],
     trusted_root: Hash,
     selected_clusters: &[u32],
     expected_s: &[u32],
@@ -402,7 +416,7 @@ pub fn verify_ads_vo(
     verify_ads_proof(
         scheme,
         n_reach,
-        nc,
+        entries,
         trusted_root,
         selected_clusters,
         parsed,
@@ -517,7 +531,12 @@ impl ProjIndex {
                             Vec::new(),
                             Vec::new(),
                             CompactMht::build(0, |_| NIL),
-                            NIL,
+                            hash_cluster_header(
+                                c as u32,
+                                graph.cluster_entries[c],
+                                &graph.p_h[c],
+                                &NIL,
+                            ),
                         );
                     }
                     *ep = ep.wrapping_add(1);
@@ -565,7 +584,12 @@ impl ProjIndex {
                         leaves.push(leaf);
                     }
                     let mt = CompactMht::build(m, |sl| leaves[sl]);
-                    let rc = hash_node(TAG_CLUSTER_ROOT, &graph.p_h[c], &mt.root);
+                    let rc = hash_cluster_header(
+                        c as u32,
+                        graph.cluster_entries[c],
+                        &graph.p_h[c],
+                        &mt.root,
+                    );
                     (leaves, tails, mt, rc)
                 },
             )
@@ -582,7 +606,7 @@ impl ProjIndex {
             cl_roots.push(rc);
         }
 
-        let top_tree = CompactMht::build_parallel(nc, |c| cl_roots[c]);
+        let top_tree = CompactMht::build_parallel_in(true, nc, |c| cl_roots[c]);
         let root = top_tree.root;
         Self {
             direct,
@@ -993,6 +1017,8 @@ impl ProjIndex {
             }
             let mut fork_by_depth = Vec::new();
             let mut unfolded_h = top_h;
+            let mut padding_credit = 0;
+            let mut raw_cover = Vec::new();
             for ci in 0..ns {
                 let m = forest.m[ci];
                 if m == 0 {
@@ -1005,14 +1031,16 @@ impl ProjIndex {
                 let w = forest.w[ci];
                 let mut paths = BTreeSet::new();
                 for &slot in &raw_need_ci[ci] {
+                    raw_cover.push((sel[ci], graph.postings[sel[ci] as usize][slot as usize]));
                     let mut k = (w + slot as usize) / 2;
                     while k > 0 && paths.insert(k) {
                         k /= 2;
                     }
                 }
                 for k in paths {
-                    if crate::mht::is_nonpad_node(2 * k + 1, m, w) {
-                        unfolded_h += 1;
+                    unfolded_h += 1;
+                    if !crate::mht::is_nonpad_node(2 * k + 1, m, w) {
+                        padding_credit += 1;
                     }
                     if forest.is_fork[forest.fork_base[ci] as usize + k] != 0 {
                         let depth = k.ilog2() as usize;
@@ -1028,7 +1056,7 @@ impl ProjIndex {
                     .count();
             }
             if top_h + forest.base_hashes + fork_by_depth.iter().sum::<usize>() != total_h
-                || unfolded_h < total_h
+                || unfolded_h < total_h + padding_credit
             {
                 return Err(AdsError::InvalidInput(
                     "inconsistent Proj-Fold accounting".into(),
@@ -1043,6 +1071,9 @@ impl ProjIndex {
                 hidden_roots: forest.base_hashes,
                 fork_by_depth,
                 unfolded_h,
+                raw_cover,
+                padding_credit,
+                known_credit: unfolded_h - total_h - padding_credit,
                 fold_credit: unfolded_h - total_h,
                 fixed_cover_h: top_h + forest.base_hashes + fixed_forks.len(),
                 fixed_cover: fixed.into_iter().collect(),
@@ -1056,7 +1087,7 @@ impl ProjIndex {
 fn verify_proj(
     direct: bool,
     n_reach: usize,
-    nc: usize,
+    entries: &[Option<u32>],
     sel: &[u32],
     parsed: &ParsedAdsPayload,
     combined_r: &BTreeMap<u32, Hash>,
@@ -1143,14 +1174,24 @@ fn verify_proj(
     for ci in 0..ns {
         let c = sel[ci];
         let ml = scan.cl_lens[ci];
+        let entry = entries[c as usize];
+        if !match entry {
+            Some(id) => parsed.postings[ci].contains(&id),
+            None => ml == 0,
+        } {
+            return Err(AdsError::VerificationFailed(
+                "invalid cluster entry or empty cluster".into(),
+            ));
+        }
+        let header = |root: &Hash| hash_cluster_header(c, entry, &parsed.p_h[ci], root);
         if ml == 0 {
-            top_pairs.push((c, NIL));
+            top_pairs.push((c, header(&NIL)));
             continue;
         }
         let need_empty = need_ci[ci].is_empty();
         if need_empty && (scan.hit_w[ci] as usize) < ml {
             let trc = get_hash(vo, pos)?;
-            top_pairs.push((c, hash_node(TAG_CLUSTER_ROOT, &parsed.p_h[ci], &trc)));
+            top_pairs.push((c, header(&trc)));
             continue;
         }
         let wl = ml.next_power_of_two();
@@ -1186,7 +1227,7 @@ fn verify_proj(
         if need_empty {
             if known_cnt < ml {
                 let trc = get_hash(vo, pos)?;
-                top_pairs.push((c, hash_node(TAG_CLUSTER_ROOT, &parsed.p_h[ci], &trc)));
+                top_pairs.push((c, header(&trc)));
                 continue;
             }
             let pl = &parsed.postings[ci];
@@ -1228,7 +1269,7 @@ fn verify_proj(
                 }
                 hash_node(TAG_PROJ_LEAF, &s_arr[ui], &tail)
             });
-            top_pairs.push((c, hash_node(TAG_CLUSTER_ROOT, &parsed.p_h[ci], &trc)));
+            top_pairs.push((c, header(&trc)));
             continue;
         }
 
@@ -1355,7 +1396,7 @@ fn verify_proj(
                 ))
             }
         })?;
-        top_pairs.push((c, hash_node(TAG_CLUSTER_ROOT, &parsed.p_h[ci], &trc)));
+        top_pairs.push((c, header(&trc)));
     }
 
     if asg_cnt != parsed.v_s.len() || opn_cnt != parsed.v_w.len() {
@@ -1370,7 +1411,15 @@ fn verify_proj(
 
     let mut cur_p = Vec::new();
     let mut nxt_p = Vec::new();
-    let got_root = CompactMht::verify_slots(nc, &top_pairs, vo, pos, &mut cur_p, &mut nxt_p)?;
+    let got_root = CompactMht::verify_slots_in(
+        true,
+        entries.len(),
+        &top_pairs,
+        vo,
+        pos,
+        &mut cur_p,
+        &mut nxt_p,
+    )?;
     let hash_bytes = *pos - b_meta;
     if !hash_bytes.is_multiple_of(32) {
         return Err(AdsError::MalformedProof("unaligned hash section".into()));

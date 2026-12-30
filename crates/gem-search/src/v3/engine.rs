@@ -78,6 +78,10 @@ pub(crate) fn replay_engine_v3<A: SearchAccessV3 + ?Sized, M: ExecutionMetricV3>
     let mut owners = BTreeMap::new();
     for &cluster in selected {
         if let Some(entry) = entries[cluster as usize] {
+            // Check every source before coalescing queues sharing the same EP.
+            if !access.entry_member(entry, cluster)? {
+                return Err(GemError::InvalidManifest);
+            }
             owners.entry(entry).or_insert(cluster);
         }
     }
@@ -103,9 +107,6 @@ pub(crate) fn replay_engine_v3<A: SearchAccessV3 + ?Sized, M: ExecutionMetricV3>
     let mut initial: Option<ExecutionNodeV3<M::Score>> = None;
     for &(cluster, entry) in &trace.queue_entries {
         usage.membership.insert(entry);
-        if !access.entry_member(entry, cluster)? {
-            return Err(GemError::InvalidManifest);
-        }
         usage.codes.insert(entry);
         let node = ExecutionNodeV3 {
             doc_id: entry,

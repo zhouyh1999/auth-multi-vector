@@ -1,8 +1,8 @@
 {
-  "snapshot": "target/gem-integrated-r3",
-  "pins": "target/gem-integrated-r3-pins.json",
+  "snapshot": "target/gem-integrated-r4",
+  "pins": "target/gem-integrated-r4-pins.json",
   "queries": "dataset/sample",
-  "report": "target/gem-integrated-r3-results.jsonl",
+  "report": "target/gem-integrated-r4-results.jsonl",
   "threads": 4,
   "repeat": 2,
   "ids": [

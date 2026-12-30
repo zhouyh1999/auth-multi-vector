@@ -3,7 +3,7 @@
 use rayon::prelude::*;
 
 use crate::error::{AdsError, AdsResult};
-use crate::hash::{Hash, NIL, get_hash, hash_node, put_hash};
+use crate::hash::{Hash, NIL, get_hash, hash_tree_node, put_hash};
 
 /// Check whether node `k` in a 1-indexed binary heap of width `w = m.next_power_of_two()`
 /// covers at least one non-padding leaf in `0..m`.
@@ -37,6 +37,10 @@ pub struct CompactMht {
 
 impl CompactMht {
     pub fn build<F: Fn(usize) -> Hash>(m: usize, leaf_fn: F) -> Self {
+        Self::build_in(false, m, leaf_fn)
+    }
+
+    fn build_in<F: Fn(usize) -> Hash>(top: bool, m: usize, leaf_fn: F) -> Self {
         if m == 0 {
             return Self {
                 m: 0,
@@ -70,13 +74,13 @@ impl CompactMht {
             } else {
                 NIL
             };
-            internal[half + i] = hash_node((half + i) as u32, &lh, &rh);
+            internal[half + i] = hash_tree_node(top, (half + i) as u32, &lh, &rh);
         }
         for k in (1..half).rev() {
             if is_nonpad_node(k, m, w) {
                 let lh = internal[k << 1];
                 let rh = internal[(k << 1) | 1];
-                internal[k] = hash_node(k as u32, &lh, &rh);
+                internal[k] = hash_tree_node(top, k as u32, &lh, &rh);
             }
         }
         let root = internal[1];
@@ -90,8 +94,16 @@ impl CompactMht {
     }
 
     pub fn build_parallel<F: Fn(usize) -> Hash + Sync>(m: usize, leaf_fn: F) -> Self {
+        Self::build_parallel_in(false, m, leaf_fn)
+    }
+
+    pub(crate) fn build_parallel_in<F: Fn(usize) -> Hash + Sync>(
+        top: bool,
+        m: usize,
+        leaf_fn: F,
+    ) -> Self {
         if m <= 4096 {
-            return Self::build(m, leaf_fn);
+            return Self::build_in(top, m, leaf_fn);
         }
         let w = m.next_power_of_two();
         let h = w.trailing_zeros() as usize;
@@ -111,7 +123,7 @@ impl CompactMht {
                     } else {
                         NIL
                     };
-                    *slot = hash_node((half + i) as u32, &lh, &rh);
+                    *slot = hash_tree_node(top, (half + i) as u32, &lh, &rh);
                 }
             });
 
@@ -121,23 +133,20 @@ impl CompactMht {
             if level_start >= 256 {
                 let (upper, lower) = internal.split_at_mut(level_start << 1);
                 let cur_level = &mut upper[level_start..];
-                cur_level
-                    .par_iter_mut()
-                    .enumerate()
-                    .for_each(|(i, slot)| {
-                        let k = level_start + i;
-                        if is_nonpad_node(k, m, w) {
-                            let lh = lower[2 * i];
-                            let rh = lower[2 * i + 1];
-                            *slot = hash_node(k as u32, &lh, &rh);
-                        }
-                    });
+                cur_level.par_iter_mut().enumerate().for_each(|(i, slot)| {
+                    let k = level_start + i;
+                    if is_nonpad_node(k, m, w) {
+                        let lh = lower[2 * i];
+                        let rh = lower[2 * i + 1];
+                        *slot = hash_tree_node(top, k as u32, &lh, &rh);
+                    }
+                });
             } else {
                 for k in level_start..(level_start << 1) {
                     if is_nonpad_node(k, m, w) {
                         let lh = internal[k << 1];
                         let rh = internal[(k << 1) | 1];
-                        internal[k] = hash_node(k as u32, &lh, &rh);
+                        internal[k] = hash_tree_node(top, k as u32, &lh, &rh);
                     }
                 }
             }
@@ -220,6 +229,18 @@ impl CompactMht {
         cur: &mut Vec<(u32, Hash)>,
         nxt: &mut Vec<(u32, Hash)>,
     ) -> AdsResult<Hash> {
+        Self::verify_slots_in(false, m, pairs, buf, pos, cur, nxt)
+    }
+
+    pub(crate) fn verify_slots_in(
+        top: bool,
+        m: usize,
+        pairs: &[(u32, Hash)],
+        buf: &[u8],
+        pos: &mut usize,
+        cur: &mut Vec<(u32, Hash)>,
+        nxt: &mut Vec<(u32, Hash)>,
+    ) -> AdsResult<Hash> {
         if m == 0 {
             if !pairs.is_empty() {
                 return Err(AdsError::MalformedProof(
@@ -260,7 +281,7 @@ impl CompactMht {
                 let ph = if (idx & 1) == 0 && i + 1 < len && cur[i + 1].0 == idx + 1 {
                     let rh = cur[i + 1].1;
                     i += 2;
-                    hash_node(p, &lh, &rh)
+                    hash_tree_node(top, p, &lh, &rh)
                 } else {
                     let sib = (idx ^ 1) as usize;
                     let sh = if is_nonpad_node(sib, m, w) {
@@ -270,9 +291,9 @@ impl CompactMht {
                     };
                     i += 1;
                     if (idx & 1) == 0 {
-                        hash_node(p, &lh, &sh)
+                        hash_tree_node(top, p, &lh, &sh)
                     } else {
-                        hash_node(p, &sh, &lh)
+                        hash_tree_node(top, p, &sh, &lh)
                     }
                 };
                 nxt.push((p, ph));

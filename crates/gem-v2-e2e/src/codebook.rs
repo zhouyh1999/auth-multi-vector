@@ -52,6 +52,9 @@ pub struct CodebookBill {
     pub commitments_inline_bytes: usize,
     pub ipa_bytes: usize,
     pub raw_centroids_bytes: usize,
+    /// Byte subtotal for the table, proof, and supplied binding material.
+    pub material_bytes: usize,
+    /// Serialized V2CodebookVo, including framing and variant tag.
     pub total_wire_bytes: usize,
     pub prove_ns: u64,
     pub verify_ns: u64,
@@ -133,7 +136,9 @@ pub fn compute_codebook_root(
     commits_hash: Hash,
 ) -> Hash {
     let mut h = Sha256::new();
-    h.update(b"gem.v2.cb.root.v1");
+    h.update(b"gem.v2.cb.root.v4");
+    // Fixed codeword order in Eq. (9), including blocks straddling the boundary.
+    h.update(b"coarse-then-fine");
     h.update((nc as u32).to_le_bytes());
     h.update((nf as u32).to_le_bytes());
     h.update((d as u32).to_le_bytes());
@@ -153,7 +158,7 @@ fn codebook_statement_binding(
     joined_table: &[i32],
 ) -> Hash {
     let mut h = Sha256::new();
-    h.update(b"gem.v2.cb.stmt.v3");
+    h.update(b"gem.v2.cb.stmt.v4");
     h.update(request);
     h.update(codebook_root);
     h.update((nc as u32).to_le_bytes());
@@ -299,7 +304,8 @@ impl V2CodebookIndex {
                 let bill = CodebookBill {
                     mode: "Raw".into(),
                     raw_centroids_bytes: raw_bytes,
-                    total_wire_bytes: raw_bytes + 32,
+                    material_bytes: raw_bytes + 32,
+                    total_wire_bytes: bincode::serialized_size(&vo)? as usize,
                     prove_ns: t0.elapsed().as_nanos() as u64,
                     ..CodebookBill::default()
                 };
@@ -382,7 +388,8 @@ impl V2CodebookIndex {
                     commitments_inline_bytes: commits_bytes,
                     ipa_bytes,
                     raw_centroids_bytes: 0,
-                    total_wire_bytes: table_bytes + commits_bytes + ipa_bytes + 32,
+                    material_bytes: table_bytes + commits_bytes + ipa_bytes + 32,
+                    total_wire_bytes: bincode::serialized_size(&vo)? as usize,
                     prove_ns: t0.elapsed().as_nanos() as u64,
                     verify_ns: 0,
                 };
@@ -437,7 +444,8 @@ pub fn verify_codebook_vo(
             let bill = CodebookBill {
                 mode: "Raw".into(),
                 raw_centroids_bytes: raw_bytes,
-                total_wire_bytes: raw_bytes + 32,
+                material_bytes: raw_bytes + 32,
+                total_wire_bytes: bincode::serialized_size(&vo)? as usize,
                 verify_ns: t0.elapsed().as_nanos() as u64,
                 ..CodebookBill::default()
             };
@@ -535,7 +543,8 @@ pub fn verify_codebook_vo(
                 commitments_inline_bytes: commits_bytes,
                 ipa_bytes,
                 raw_centroids_bytes: 0,
-                total_wire_bytes: table_bytes + commits_bytes + ipa_bytes + 32,
+                material_bytes: table_bytes + commits_bytes + ipa_bytes + 32,
+                total_wire_bytes: bincode::serialized_size(&vo)? as usize,
                 prove_ns: 0,
                 verify_ns: t0.elapsed().as_nanos() as u64,
             };

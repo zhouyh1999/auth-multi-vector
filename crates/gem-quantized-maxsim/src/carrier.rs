@@ -86,9 +86,7 @@ impl CarrierKind {
             "q0" | "fp16" | "q0_fp16" => Some(Self::Q0Fp16),
             "q1" | "rsq8" | "rsq8_sym" | "q1_rsq8_sym" => Some(Self::Q1Rsq8Sym),
             "rsq8_asym" | "q1_rsq8_asym" => Some(Self::Q1Rsq8Asym),
-            "q2a" | "rabitq5" | "rabitq5_pack" | "q2a_rabitq5_pack" => {
-                Some(Self::Q2aRaBitQ5Packed)
-            }
+            "q2a" | "rabitq5" | "rabitq5_pack" | "q2a_rabitq5_pack" => Some(Self::Q2aRaBitQ5Packed),
             "rabitq5_byte" | "q2a_rabitq5_byte" => Some(Self::Q2aRaBitQ5Aligned),
             "q2b" | "rabitq9" | "rabitq9_pack" | "q2b_rabitq9_pack" => {
                 Some(Self::Q2bRaBitQ9Packed)
@@ -579,17 +577,23 @@ pub fn hash_block_side(
 /// Binds BOTH Raw payload AND Block commitments + MARS low-plane commitments + per-token metadata
 /// so the server can switch between Block, Raw, and MARS Joint Single-IPA per query with ZERO rebuild!
 pub fn compute_dual_rerank_digest(
+    spec: &QuantizedSpec,
     orig_doc_id: u32,
     token_count: u16,
     raw_payload_hash: Hash,
     block_side_hash: Hash,
 ) -> Hash {
-    let mut buf = [0u8; 70];
-    buf[0..4].copy_from_slice(&orig_doc_id.to_le_bytes());
-    buf[4..6].copy_from_slice(&token_count.to_le_bytes());
-    buf[6..38].copy_from_slice(&raw_payload_hash);
-    buf[38..70].copy_from_slice(&block_side_hash);
-    hash_domain(b"gem.v2.rerank.dual.v1", &buf)
+    // Eq. (9). The block side binds the ordered commitments and the raw
+    // side preserves compatibility with the comparison modes.
+    let mut buf = Vec::with_capacity(110);
+    buf.extend_from_slice(&orig_doc_id.to_le_bytes());
+    buf.extend_from_slice(&token_count.to_le_bytes());
+    buf.extend_from_slice(&(spec.d as u32).to_le_bytes());
+    buf.extend_from_slice(&(spec.block_height as u32).to_le_bytes());
+    buf.extend_from_slice(&spec.spec_digest());
+    buf.extend_from_slice(&raw_payload_hash);
+    buf.extend_from_slice(&block_side_hash);
+    hash_domain(b"gem.v2.rerank.dual.v4", &buf)
 }
 
 /// Witness storage per document (zero-expansion `Tq4Packed` for TQ4!).
@@ -1154,8 +1158,13 @@ fn quantize_and_commit_single_doc(
         meta1_hash,
         meta2_hash,
     );
-    let dual_rerank_digest =
-        compute_dual_rerank_digest(orig_doc_id, token_count, raw_payload_hash, block_side_hash);
+    let dual_rerank_digest = compute_dual_rerank_digest(
+        spec,
+        orig_doc_id,
+        token_count,
+        raw_payload_hash,
+        block_side_hash,
+    );
 
     Ok(QuantizedDoc {
         orig_doc_id,

@@ -53,7 +53,7 @@ def make(root):
     save(root / "queries.json", requests)
     base = dict(snapshot=str(root / "snapshot"), pins=str(root / "pins.json"), threads=4)
     save(root / "publish.json", dict(**base, source=str(source), build=dict(controls=True,
-         batch_size=7, codebook_height=16, document_height=4, alpha=1/3, **{"lambda": .5})))
+         batch_size=7, cut_policy="Exact", codebook_height=16, document_height=4, alpha=1/3, **{"lambda": .5})))
     save(root / "run.json", dict(**base, queries=str(root / "queries.json"),
          report=str(root / "requests.jsonl"), repeat=1, expected_count=queries, audit_all=True))
 

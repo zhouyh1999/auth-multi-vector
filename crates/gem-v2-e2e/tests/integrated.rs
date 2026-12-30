@@ -276,6 +276,16 @@ fn publication_is_reusable_for_unseen_queries_and_detects_corruption() -> Result
     }
     let pin = &pins["ep"];
     assert!(Publication::open(&dir, "uniform", pin).is_err());
+    // Even paired with its genuine pin, a renamed snapshot must not
+    // enter an experiment as the opposite control.
+    std::fs::copy(dir.join("ep.bin"), dir.join("uniform.bin"))?;
+    assert!(
+        Publication::open(&dir, "uniform", pin)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("label")
+    );
     let path = dir.join("documents.bin");
     let mut data = std::fs::read(&path)?;
     data[0] ^= 1;
@@ -350,11 +360,59 @@ fn empty_cluster_has_canonical_empty_document_block() -> Result<()> {
     let (mut v, _) = V2Server::serve_query(&o, &q, &V2QueryConfig::integrated(true))?;
     let r = V2Client::verify_integrated(&o.pin()?, None, &q, &v)?;
     assert!(r.top_k.is_empty() && r.trace.candidates.is_empty());
+    assert_eq!(
+        r.rerank_bill.total_wire_bytes,
+        bincode::serialize(&v.rerank_vo)?.len()
+    );
+    assert_eq!(r.rerank_bill.material_bytes, 0);
+    assert_eq!(
+        r.codebook_bill.total_wire_bytes,
+        bincode::serialize(&v.codebook_vo)?.len()
+    );
     let RerankVo::Block(b) = &mut v.rerank_vo else {
         panic!()
     };
     assert!(b.projection.is_none());
     b.encoded_table.push(1);
     assert!(V2Client::verify_integrated(&o.pin()?, None, &q, &v).is_err());
+    Ok(())
+}
+
+#[test]
+fn validate_every_selected_cluster_before_merging_shared_ep() -> Result<()> {
+    use gem_search::compact::replay_fixed_search_v3;
+    let (mut ix, raw, q) = fixture(false)?;
+    ix.cluster_entries[1] = Some(0);
+    ix.documents[0].cluster_ids.push(1);
+    let o = V2OwnerIndex::build(&ix, &raw, &cfg()?, &key())?;
+    let (v, m) = V2Server::serve_query(&o, &q, &V2QueryConfig::integrated(true))?;
+    let r = V2Client::verify_integrated(&o.pin()?, None, &q, &v)?;
+    assert_eq!(r.trace.queue_entries, [(0, 0)]);
+    assert_eq!(r.trace.selected_clusters, [0, 1]);
+    let manifest = &o.signed_manifest.manifest;
+    assert_eq!(manifest.protocol_version, 4);
+    let mut old = manifest.clone();
+    old.protocol_version = 3;
+    assert!(old.validate().is_err());
+    let qc = gem_core::CompactQueryV3::new(q)?;
+    let entries = &o.relabeled.cluster_entries;
+    let (tables, _) = verify_codebook_vo(manifest, &qc, entries, &v.codebook_vo, None)?;
+    let mut parsed = gem_ads::parse_ads_payload(
+        &v.ads_vo,
+        &m.trace.selected_clusters,
+        manifest.n_reach as usize,
+    )?;
+    assert_eq!(
+        replay_fixed_search_v3(&parsed, entries, &qc, &tables)?.trace,
+        r.trace
+    );
+    // Remove only the duplicate EP in the non-owner posting. The union
+    // and retained queue stay unchanged. Replay alone must reject this.
+    parsed.postings[1].retain(|&id| id != 0);
+    assert!(parsed.postings[0].contains(&0));
+    assert!(matches!(
+        replay_fixed_search_v3(&parsed, entries, &qc, &tables),
+        Err(gem_core::GemError::InvalidManifest)
+    ));
     Ok(())
 }

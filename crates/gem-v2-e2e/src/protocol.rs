@@ -11,9 +11,9 @@ use std::time::Instant;
 use anyhow::{Result, ensure};
 use ed25519_dalek::SigningKey;
 use gem_ads::{
-    AdsBill, AdsIndex, AdsScheme, ClusterLayout, PartitionMode, ReachableGraph, ReachableInput,
-    RelabeledGraph, build_layout, compute_order, parse_ads_payload, synthetic_rerank_digest,
-    verify_ads_proof,
+    AdsBill, AdsIndex, AdsScheme, ClusterLayout, CutPolicy, PartitionMode, ReachableGraph,
+    ReachableInput, RelabeledGraph, build_layout_with_policy, compute_order, parse_ads_payload,
+    synthetic_rerank_digest, verify_ads_proof,
 };
 use gem_core::{CompactQueryV3, Hash, QueryV3, RawDocumentV3, compact_coordinates_v1};
 use gem_quantized_maxsim::{
@@ -34,6 +34,7 @@ use crate::manifest::{V2_PROTOCOL_VERSION, V2Manifest, V2SignedManifest, hash_cl
 pub struct V2BuildConfig {
     /// None projects the legacy global order into Proj-Fold posting rows.
     pub cluster_layout: Option<ClusterLayout>,
+    pub cut_policy: CutPolicy,
     pub ads_scheme: AdsScheme,
     pub partition_mode: PartitionMode,
     pub rerank_spec: QuantizedSpec,
@@ -57,6 +58,7 @@ impl V2BuildConfig {
         }
         Ok(Self {
             cluster_layout: Some(layout),
+            cut_policy: CutPolicy::Exact,
             ads_scheme: AdsScheme::ProjFold,
             partition_mode: PartitionMode::DocId,
             rerank_spec: QuantizedSpec::new(
@@ -79,7 +81,7 @@ impl V2BuildConfig {
                     && self.partition_mode == PartitionMode::DocId,
                 "independent layout requires ProjFold and stable IDs"
             );
-            let orders = build_layout(rg, layout)?;
+            let orders = build_layout_with_policy(rg, layout, self.cut_policy)?;
             return Ok(RelabeledGraph::from_reachable_identity(rg)?.with_leaf_orders(orders)?);
         }
         let order = compute_order(rg, &self.partition_mode)?;
@@ -112,6 +114,7 @@ impl V2BuildConfig {
     ) -> Self {
         Self {
             cluster_layout: None,
+            cut_policy: CutPolicy::Exact,
             ads_scheme,
             partition_mode,
             rerank_spec,
@@ -728,7 +731,7 @@ impl V2Client {
         let (_verified_view, ads_bill) = verify_ads_proof(
             manifest.ads_scheme,
             manifest.n_reach as usize,
-            manifest.coarse_count as usize,
+            entries,
             manifest.ads_root,
             sel,
             parsed,
